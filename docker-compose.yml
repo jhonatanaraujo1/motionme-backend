@@ -1,0 +1,62 @@
+services:
+  app:
+    build: .
+    env_file: .env
+    environment:
+      DB_URL: jdbc:postgresql://db:5432/${DB_NAME:?defina DB_NAME no .env}
+      SPRING_PROFILES_ACTIVE: local
+      STORAGE_AUTO_CREATE_BUCKET: "true"
+      # Dev sem envio de email: contas nascem verificadas. O arranque recusa isto fora do perfil local/test.
+      AUTH_AUTO_VERIFY_EMAIL: "true"
+      # Links assinados que o BROWSER do host consegue abrir (o endpoint interno storage:8333 so existe no compose).
+      STORAGE_PUBLIC_ENDPOINT: http://localhost:8333
+    ports:
+      - "127.0.0.1:8080:8080"
+    read_only: true
+    tmpfs:
+      - /tmp:size=400m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    pids_limit: 256
+    depends_on:
+      db:
+        condition: service_healthy
+      storage:
+        condition: service_started
+    restart: unless-stopped
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${DB_NAME:?defina DB_NAME no .env}
+      POSTGRES_USER: ${DB_USER:?defina DB_USER no .env}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?defina DB_PASSWORD no .env}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  storage:
+    # S3-compativel local (dev). Em producao use R2/Tigris/S3 real via STORAGE_* no .env.
+    image: chrislusf/seaweedfs:4.57
+    command: server -s3 -dir=/data
+    environment:
+      AWS_ACCESS_KEY_ID: ${STORAGE_ACCESS_KEY:?defina STORAGE_ACCESS_KEY no .env}
+      AWS_SECRET_ACCESS_KEY: ${STORAGE_SECRET_KEY:?defina STORAGE_SECRET_KEY no .env}
+    ports:
+      - "127.0.0.1:8333:8333"
+    volumes:
+      - storage_data:/data
+    restart: unless-stopped
+
+volumes:
+  db_data:
+  storage_data:

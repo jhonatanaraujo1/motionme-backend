@@ -1,0 +1,256 @@
+# Decisoes (ADRs)
+
+## ADR-001 Backend Kotlin + Spring Boot + JDBC (sem JPA)
+Padrao da casa (fittrainly). O nucleo e financeiro: precisa de SQL explicito (SELECT ... FOR UPDATE, CHECK, triggers).
+JPA esconderia exatamente o que precisa ser auditavel. JdbcClient (Spring 6.1) mantem o codigo curto.
+
+## ADR-002 Ledger append-only + wallet com lock de linha
+`ledger_entries` imutavel (trigger bloqueia UPDATE/DELETE/TRUNCATE), `idempotency_key` UNICA, `wallets.balance` com CHECK >= 0.
+Todo movimento trava a wallet (FOR UPDATE), checa a chave, grava entrada e atualiza saldo na mesma tx.
+Alternativa descartada: saldo derivado de SUM(ledger) a cada leitura (lento e sem ponto de lock natural).
+Chaves: `purchase:{paymentId}`, `job:{jobId}:debit`, `job:{jobId}:refund`.
+
+## ADR-003 Pagamento: Stripe Checkout hospedado + webhook assinado
+Sem tocar dados de cartao (escopo PCI minimo). Metodos dinamicos do Stripe permitem Pix/cartao (assume conta Stripe BR e BRL).
+Moedas vem da linha `payments` congelada no checkout, nunca do payload. Valor/moeda divergentes => MISMATCH, nada creditado.
+Reembolso/chargeback: NAO automatico (regra de casa). Fluxo manual: humano decide no Stripe; ajuste de saldo futuro via ADJUSTMENT com aprovacao humana.
+
+## ADR-004 Debito antes, estorno em falha, worker de reconciliacao
+Cobrar antes protege contra custo de provedor sem receita. Falha => estorno idempotente. Crash entre debito e submit => JobWorker estorna PENDING > 5 min.
+Risco residual aceito: provedor aceitou o job mas o app caiu antes de gravar o provider_job_id (custo perdido, usuario reembolsado).
+
+## ADR-005 Provedor de video atras de interface (VideoProvider)
+Mercado de motion transfer muda rapido e preco varia. Adapter por vendor, escolhido por VIDEO_PROVIDER. Em prod sem adapter real o app NAO sobe
+(`simulated` so em dev/teste). Primeira feature a construir: escolher vendor com cotacao real e atualizar `job_prices.est_provider_cost_cents`.
+
+## ADR-006 Uploads: validacao por conteudo + consentimento versionado
+Magic bytes (jpeg/png/webp, mp4/mov), limites 10MB foto / 50MB video, nome original descartado, chave de storage gerada no servidor.
+Geracao exige aceite da versao vigente do termo de uso de imagem (HMAC do IP, nao IP em claro). Texto atual e RASCUNHO: revisar com juridico.
+Risco de produto (deepfake/likeness): moderacao automatica e verificacao de que a foto e do proprio usuario NAO existem ainda.
+
+## ADR-007 Seguranca baseline (atualizado apos /hm-security L1, 2026-12-14)
+JWT HS512 (TTL 60 min, sem refresh/revogacao ainda), BCrypt custo 12, senha 12-72 bytes, CORS por env sem '*',
+headers (CSP none, HSTS, frame DENY, nosniff), erros sem stack/mensagem interna (4xx do MVC mantem status), secrets so por env.
+Rate limits: auth por IP (10/min) + lockout por CONTA (5 falhas/15 min, independe de IP/XFF) + por USUARIO em checkout (5/min), upload (10/min), geracao (10/min).
+Webhook Stripe: corpo <= 256 KB lido antes da assinatura; sessao Stripe deve bater com a registrada. Eventos de seguranca logados sem PII (hash do e-mail).
+Container: non-root, read_only, cap_drop ALL, no-new-privileges, mem 768m.
+
+## ADR-009 Plataforma: Spring Boot 4.1 + Kotlin 2.3 (decidido na auditoria)
+Boot 3.3.6 estava fora de suporte OSS e arrastava dezenas de advisories (Tomcat 10.1.33, Spring Security, Jackson, Netty, Logback).
+Migrado para Boot 4.1.3 (Tomcat 11, Spring 7, Jackson 3, Testcontainers 2). OSV: 0 advisories em 133 artefatos. Reexecutar OSV a cada release.
+JWT usa jjwt-gson (evita Jackson 2 legado).
+
+## ADR-008 Custo como restricao de design
+PricingGuard no boot (margem minima 2x no pior caso de desconto). Custos de provedor atuais sao PLACEHOLDER ate cotacao real.
+Providers retornam URL temporaria do resultado; copiar para nosso storage e a proxima tarefa (URLs expiram).
+
+## Pendencias de seguranca (aceitas, rastreadas)
+- SEC-A: RESOLVIDO (ADR-010).
+- SEC-B: EXIF/GPS das fotos nao e removido antes de armazenar/enviar ao provedor (LGPD). Re-encodar JPEG/PNG; WebP exige lib.
+- SEC-C: RESOLVIDO (ADR-011). Residual: credencial dona ainda presente no ambiente da app (migracao in-process).
+- SEC-F: RESOLVIDO (ADR-013).
+- SEC-D: RESOLVIDO (ADR-014 sessao + ADR-015 limitadores). Original: sem refresh token/revogacao; limitadores em memoria (1 replica) -> Redis ao escalar.
+- SEC-E: sem MFA; ajuste manual de saldo ainda inexistente (quando existir: dupla aprovacao humana).
+
+## ADR-010 Verificacao de e-mail e cadastro anti-enumeracao (fecha SEC-A)
+- `POST /auth/register` responde 202 com corpo UNICO exista o e-mail ou nao; nao devolve JWT. O bcrypt e sempre calculado e o e-mail e
+  enviado em thread virtual (latencia nao revela existencia). E-mail ja verificado recebe aviso (sem link); nao verificado recebe novo link.
+- Token: 32 bytes aleatorios (base64url), so o SHA-256 vai ao banco, uso unico, 24h, cooldown de 60s por usuario.
+- Login: senha errada ou e-mail inexistente = 401 identico; so quem acerta a senha ve 403 EMAIL_NOT_VERIFIED.
+- Link do e-mail usa APP_PUBLIC_URL (config), nunca o Host da requisicao (anti host-header poisoning).
+- Envio: Resend em prod (EMAIL_PROVIDER=resend; o app NAO sobe em prod com `log`); `log` imprime o e-mail no log so em dev.
+- Contas pre-existentes na migration V3 ficam verificadas. Reset de senha ainda nao existe (reutilizar este mecanismo de token).
+
+## ADR-011 Separacao de roles no banco (fecha SEC-C)
+- DB_USER = role DONA (so Flyway/DDL). DB_APP_USER = role de RUNTIME (pool da app): NOSUPERUSER/NOCREATEDB/NOCREATEROLE/NOBYPASSRLS,
+  sem CREATE no schema, DML minimo por tabela (matriz `RuntimeRoleProvisioner.GRANTS`), `ledger_entries` so SELECT/INSERT, sem acesso a `flyway_schema_history`,
+  `statement_timeout=30s` e `idle_in_transaction_session_timeout=60s`.
+- Provisionada por callback Flyway `afterMigrate` (roda a cada deploy, mesmo sem migracao pendente): cria/atualiza a role e re-aplica os grants.
+  Rotacao = trocar DB_APP_PASSWORD e subir (verificado: senha antiga rejeitada). Senha minima de 16 caracteres.
+- Negado por padrao: tabela nova sem entrada em GRANTS fica inacessivel; `DbPrivilegesTest` quebra o CI se esquecerem.
+- `DbPrivilegeGuard` derruba o boot se a app estiver conectada como superuser/dona/com CREATE ou UPDATE no ledger; o provisionador recusa DB_APP_USER == DB_USER.
+- Defesa em camadas: runtime nao tem UPDATE/DELETE no ledger E o trigger append-only bloqueia ate a role dona.
+- Protege contra SQL injection e bug da app. NAO protege contra RCE: a credencial dona continua no env porque a migracao roda no mesmo processo.
+  Proximo passo (deploy): rodar migracao em job de pre-deploy e remover DB_USER/DB_PASSWORD do servico da app.
+- Ao criar tabela nova: adicionar em `GRANTS` com o menor privilegio possivel.
+
+## ADR-012 Remocao de EXIF/GPS das fotos (fecha SEC-B)
+- Foto e RE-CODIFICADA no upload (`media/ImageSanitizer`): decodifica pixels e grava imagem nova; whitelist por construcao, entao EXIF/GPS, XMP, IPTC,
+  comentarios, chunks tEXt, miniatura e lixo anexado apos o fim do arquivo (polyglot) nao sobrevivem. So a imagem limpa chega ao storage e ao provedor de IA;
+  o original nunca e persistido. `sha256`/`size_bytes` do registro descrevem o arquivo LIMPO.
+- Orientacao EXIF (1..8) e aplicada aos pixels antes de descartar a tag (foto de celular nao fica deitada). Perfis de cor viram sRGB; PNG mantem transparencia.
+- Defesas: limite de 16 MP lido do cabecalho antes de decodificar (decompression bomb), no maximo 2 decodificacoes em paralelo (429 se ocupado),
+  arquivo que nao decodifica = 400. Sem Graphics2D (JRE Alpine sem fontes) e `-Djava.awt.headless=true` no entrypoint.
+- Custo aceito: JPEG e recomprimido (qualidade 0.92), leve perda de qualidade.
+- WebP de foto agora e REJEITADO (400): ImageIO nao decodifica e nao deixamos passar arquivo sem sanitizar. Front deve aceitar so JPEG/PNG (HEIC do iPhone precisa converter no cliente).
+- Metadados de video: ver ADR-013.
+- Verificado: testes (unit + upload ponta a ponta) e smoke no container: arquivo com GPS/Make entra, objeto salvo no storage sai com 0 tags EXIF.
+
+## ADR-013 Remocao de metadados do video (fecha SEC-F)
+- `media/VideoSanitizer` REMUXA com ffmpeg (`-c copy`, sem recodificar: barato e sem perda): mantem so 1a faixa de video + 1a de audio, zera metadados globais/por faixa,
+  capitulos e capa. Faixas descartadas (GPS embutido tipo GoPro, timecode) saem junto com seus dados do mdat; apagar so atomos nao bastaria. Rotacao do celular e preservada.
+- ffmpeg parseia entrada nao confiavel, entao: so demuxer+muxer (sem decoders), `-protocol_whitelist file`, formato forcado por magic bytes, ambiente limpo, sem stdin,
+  timeout 60s com kill, dir temporario 0700 apagado sempre, limite de tamanho da saida, max 2 em paralelo, container non-root/read-only/cap_drop. `FfmpegGuard` derruba o boot sem ffmpeg.
+- Custo: imagem Docker maior (apk ffmpeg); tmpfs /tmp=400m e mem_limit 1g (era 768m), heap 50% da RAM. Upload e processado de forma sincrona (ate 50 MB); se virar gargalo, mover para fila.
+- Testes: `VideoSanitizerTest` pula sem ffmpeg local; foram rodados em container Alpine (5/5) e o CI instala ffmpeg. Smoke no compose: titulo/GPS/handler ausentes no objeto salvo, video fake = 400, sem sobras em /tmp.
+- Brands do container (isom/mp41) permanecem: nao identificam pessoa.
+
+## ADR-014 Sessao: access curto + refresh token com rotacao (fecha a parte de sessao de SEC-D)
+- Access JWT agora dura 15 min (era 60). Refresh token opaco (32 bytes, base64url, 43 chars), so o SHA-256 no banco (`refresh_tokens`, V4).
+- Rotacao: `POST /auth/refresh` consome o token com UPDATE atomico (`used_at IS NULL`) e emite outro da mesma familia; 8 refreshes simultaneos com o mesmo token => exatamente 1 vence.
+- Reuso de token ja consumido (replay/roubo) revoga a FAMILIA inteira e loga `event=refresh_token_reuse` (sem PII). Janela por token 7 dias (inatividade) + teto absoluto da sessao 30 dias.
+- `POST /auth/logout` revoga a familia (idempotente, sem oraculo). Cada login e uma familia independente (varios dispositivos).
+- Entrega no corpo JSON (front na Vercel e API no Railway sao cross-site). Front guarda em memoria/armazenamento seguro e DEVE serializar refresh (single-flight): duas abas refrescando com o mesmo token disparam o reuso e derrubam a sessao. Se front e API ficarem no mesmo site (ex.: app.x.com/api.x.com), migrar para cookie HttpOnly+Secure+SameSite=Strict.
+- Limite aceito: access token ja emitido vale ate expirar (ate 15 min) mesmo apos logout; revogacao imediata so do refresh. Reset/troca de senha ainda nao existe: quando existir, revogar todas as familias do usuario.
+- Purga horaria de familias expiradas ha mais de 1 dia (runtime tem DELETE so em refresh_tokens).
+- AINDA ABERTO em SEC-D: limitadores (IP, lockout, por usuario) sao em memoria => rodar 1 replica; para escalar, mover para Postgres/Redis.
+
+## ADR-015 Rate limit e lockout no Postgres (fecha SEC-D)
+- Os 3 limitadores (IP em /auth/*, bloqueio de conta 5 falhas/15 min, por usuario em checkout/assets/generations) usam `rate_limits` (V5, UNLOGGED) via `RateLimitStore`:
+  janela fixa com UM UPSERT atomico (40 acertos concorrentes => contagens exatamente 1..40) e janela alinhada ao relogio do banco (sem skew entre replicas). bucket4j removido.
+- Agora valem para N replicas e sobrevivem a restart. Verificado com 2 replicas: 5 falhas alternando replicas => senha correta em qualquer uma = 429; continua 429 apos restart.
+- Falha FECHADA: se o banco nao contar, o filtro responde 503 (nunca libera a rota sem limite). Bloqueio de conta usa hash SHA-256 completo na chave (sem e-mail em claro).
+- `AuthService.login` nao e mais @Transactional: a falha precisa ser gravada em autocommit (rollback do 401 apagaria a contagem).
+- Limites aceitos: janela fixa permite ate 2x o limite na virada; o IP vem de remoteAddr (forward-headers native, so proxies confiaveis); cada request em /auth/* custa 1 UPSERT.
+- Runtime tem DELETE em `rate_limits` (purga a cada 10 min). Escalar horizontalmente agora e permitido pelo lado dos limitadores.
+
+## Auditoria L2
+Relatorio em `memory/security-audit-L2.md`. Abertos: SEC-L2-03 (LGPD: exclusao/retencao), SEC-L2-04 (moderacao), SEC-E/L2-05 (MFA), SEC-L2-06 (copiar resultado).
+
+## Pendencias conhecidas
+- Front/dashboard; adapter real de video; copiar resultado para storage proprio; moderacao de conteudo;
+  refresh token/revogacao; limite de uploads por usuario; reembolso/chargeback com aprovacao humana; railway.toml/deploy.
+
+## ADR-016 — Template-first (2026-12-14)
+**Decisao (fundador):** o fluxo principal e escolher uma trend (template) e enviar so a foto. Upload de video proprio continua, como caminho secundario.
+**Backend:** tabela `templates` (V6) com `rights_basis` obrigatorio (so video de producao propria/licenciado), `preview_url` https, video de referencia no NOSSO storage (a chave nunca sai pela API). `GET /api/v1/templates` e PUBLICO (landing = ferramenta), so leitura, max 100, categoria validada. `POST /generations` exige EXATAMENTE um entre `templateId` e `referenceVideoAssetId` (CHECK no banco + validacao). Template inativo/inexistente = 404 sem cobranca. Role da app so tem SELECT em `templates`; cadastro por migracao/SQL do dono (sem painel admin ainda). `JobView` agora traz `photoAssetId` e `templateId` (biblioteca: "refazer com outra trend" reusa a foto).
+**Risco aberto:** nenhum video real de template existe (seed so de dev em `scripts/seed-dev-templates.sql`). Direitos de imagem/musica/coreografia dos templates exigem parecer juridico antes do lancamento.
+**Pesquisa:** `memory/pesquisa-mercado-layout.md` e `memory/pesquisa/*`.
+
+## ADR-017 — Biblioteca guarda videos por 90 dias (2026-12-14)
+**Decisao (fundador):** video pronto fica 90 dias na biblioteca; depois sai. Configuravel em `app.library.retention-days` (1..365, default 90).
+**Backend:** V7 adiciona `expires_at` (carimbado ao virar SUCCEEDED) e `purged_at`. `JobWorker.purgeExpiredResults()` apaga o link em lotes de 200, idempotente (`FOR UPDATE SKIP LOCKED`). `get`/`list` ja escondem o link e a entrada expirada mesmo antes do worker rodar. O ledger nunca e tocado.
+**Por que 90:** acima do sacou.ai (60 dias) e do Viggle gratis (7 dias); abaixo de "para sempre", que cria custo de storage e base legal LGPD sem fim para video com rosto.
+**Pendente:** hoje o resultado e o link do provedor (retencao do provedor: fal >= 7 dias, Replicate 1 h). Sem copiar para o nosso storage (SEC-L2-06) o prazo de 90 dias NAO e garantido. Ao copiar, apagar o objeto dentro de `purgeExpiredResults`. Aviso ao usuario antes de expirar (email/notificacao) ainda nao existe. Base legal e prazo de retencao de rosto: confirmar com juridico (SEC-L2-03).
+
+## ADR-018 — Mercado Portugal, moeda EUR (2026-12-15)
+**Decisao (fundador):** vende-se em Portugal, em euros. Stripe sem Pix (irrelevante em PT). Metodos: cartao, MB WAY, Multibanco (ativar no Dashboard do Stripe; Multibanco e assincrono e ja e tratado por `async_payment_succeeded`).
+**Precos (V8, IVA 23% incluido):** STARTER 100 moedas EUR 4,99; PRO 500 EUR 21,99; MAX 1300 EUR 54,99 (~EUR 1,50 / 1,32 / 1,27 por video de 30 moedas). A primeira proposta (PRO 19,99, MAX 1200/49,99) foi barrada pelo proprio PricingGuard: nao cobria o custo com margem 1,5x.
+**Margem:** `PricingGuard` mede receita LIQUIDA (sem IVA 23% e sem taxa do gateway 2,9% + 25c, valores placeholder) vs custo do provedor, minimo 1,5x (era 2,0x sobre bruto). Custos em V8 sao ESTIMATIVA (fal Kling 2.6 Std ~US$0.07/s, 10 s, cambio nao verificado): refazer com cotacao real e teste de qualidade.
+**Duracao:** custo e proporcional a duracao: templates <= 10 s (CHECK no banco) e uploads de video cortados a 10 s no ffmpeg (`-t`, so verificavel com ffmpeg; os testes de video sao pulados no Windows).
+**Desistencia (DL 24/2014):** checkout exige `withdrawalWaiver=true` (renuncia expressa aos 14 dias porque as moedas sao entregues de imediato); `payments.withdrawal_waiver_at` guarda a prova. Sem isso, 400.
+**RGPD:** consentimento v2 em pt-PT (foto pode ser dado biometrico, transferencia fora do EEE, 90 dias, retirada). E RASCUNHO: falta responsavel pelo tratamento, DPA e clausulas-tipo com o fornecedor de IA, e revisao juridica.
+**Pendente:** faturacao certificada (AT/Stripe Tax) com o contabilista; rotulagem de IA no video (AI Act art. 50) ainda nao implementada; refazer pesquisa de concorrentes para PT/UE; SEC-L2-03/04/06 continuam abertos.
+
+## ADR-019 — Confirmacao da compra por email (2026-12-15)
+Apos o commit do credito (`afterCommit`), `PaymentService` envia email pt-PT com pedido, moedas, preco com IVA, e o reconhecimento da perda do direito de livre resolucao (suporte duradouro, DL 24/2014), mais link do Livro de Reclamacoes. Idempotente: so no 1o `CREDITED`. Falha de envio e logada, nunca afeta o credito. Texto e RASCUNHO para revisao juridica. Pendente: marca de IA nos videos (depende do provedor), gate 18+, moderacao.
+
+## ADR-020 — Sem gate de idade separado (2026-12-15)
+**Decisao (fundador):** nao ha barreira/verificacao de idade que afaste clientes. Fica so a declaracao "a pessoa retratada tem 18+" dentro do consentimento v2 (checkbox unico). Idade digital em PT e 13 anos; recomendacao 18+ do relatorio 06 nao e obrigacao legal verificada.
+**Risco real:** fotos de criancas/terceiros ("bebe a dancar"). Mitigacao: moderacao silenciosa pelo filtro do fornecedor (recusa + estorno automatico) e regra de remocao do consentimento. A ligar quando o fornecedor for escolhido (SEC-L2-04).
+**Reavaliar se:** parecer juridico exigir verificacao de idade.
+
+## ADR-021 — Sessão via BFF (2026-12-15)
+O front Next.js (Vercel) é um BFF: o refresh token vive só em cookie httpOnly (`mm_rt`, Secure, SameSite=Lax, Path=/api/auth); o access JWT (15 min) só em memória; proxy `/api/v1/[...path]` com allowlist de rotas e verificação de Origin. Porquê: XSS não consegue roubar a sessão longa. Custo: o upload passa pelo limite de ~4,5 MB das funções Vercel (o cliente recodifica a foto para ≤1600 px).
+
+## ADR-022 — Conta, perfil e direitos RGPD (2026-12-15)
+Cadastro: nome completo, email, senha ≥12; telemóvel PT e NIF (validado mod-11) opcionais; Termos+Privacidade e "18+" obrigatórios (declaração, ADR-020); marketing opt-in separado e desmarcado. Reposição de senha por código de 6 dígitos (15 min, uso único, 5 tentativas, revoga todas as sessões). Apagamento = anonimização + remoção dos ficheiros; ledger e pagamentos ficam (obrigação fiscal). Exportação de dados em JSON. Códigos de erro estáveis (INVALID_NIF, INVALID_RESET_CODE, WITHDRAWAL_WAIVER_REQUIRED...).
+
+## ADR-023 — Reembolsos e disputas (2026-12-15)
+Webhook trata charge.refunded (total), charge.dispute.created e checkout.session.expired. Reembolso/disputa retiram as moedas AINDA NÃO GASTAS (ADJUSTMENT negativo, idempotente); as já gastas ficam em `shortfall_coins` + log "REVISAO HUMANA". O app nunca devolve nem cobra dinheiro: reembolsos são decididos por humano no Stripe. Reembolso parcial = só log para revisão humana.
+
+## ADR-024 — Catálogo público (2026-12-15)
+GET /templates, /coin-packages e /pricing são públicos (o custo tem de ser visível antes da conta; auditoria de design).
+
+## ADR-025 — Endurecimento pós-auditoria (2026-12-15)
+Auditorias: `memory/auditorias/01-design-conversao.md`, `02-seguranca.md`, `03-qa-negocio.md`. Corrigido em código:
+- SEC-01 reset de senha: teto de 5 tentativas atómico (WHERE externo) + orçamento por conta (10/h, `RateLimitStore`) + IPv6 agregado em /64.
+- SEC-02 RGPD: fotos/vídeos de referência apagados do storage após `UPLOAD_RETENTION_DAYS` (30 por omissão; `assets.purged_at`); apagamento de conta falha jobs em curso e limpa prompts/roteiro; storage que falhou é repetido pelo worker.
+- SEC-04: o BFF assina o IP (HMAC, `BFF_SHARED_SECRET` igual nos dois lados); o backend só confia no IP assinado.
+- SEC-05: custo de 1 bcrypt igual com conta existente ou não (forgot/reset).
+- SEC-06: evento reenviado nunca reabre pagamento REFUNDED/DISPUTED.
+- SEC-07: moedas já gastas num pagamento revertido bloqueiam a conta (`users.blocked_at`); desbloqueio é decisão humana.
+- SEC-08: `Dockerfile` fixa `SPRING_PROFILES_ACTIVE=prod` (compose local sobrepõe com `local`). Em prod é obrigatório email real e SSL no DB.
+- SEC-10 pre-hijacking: a senha do registo viaja com o token enviado ao dono do email; o último registo não verificado prevalece e quem prova o email define a senha.
+Front: duplo clique não gera 2 jobs; 401 com `code` não repete (não conta 2 falhas); erros por `code`; estados de pagamento alinhados; removidas promessas de email que o backend não envia.
+
+## ADR-026: Fecho dos pontos medios das auditorias (2026-12-15)
+- **Webhook:** `async_payment_failed` fecha o pagamento CREATED (nunca mexe em saldo). Reembolso/disputa que chega antes do credito (pi ainda desconhecido) devolve 503 para o Stripe reenviar (ate ~3 dias); se persistir, REVISAO HUMANA.
+- **Quota de upload (SEC-09):** `UPLOAD_MAX_PER_DAY` 30 e `maxStored` 200 por utilizador, 429 acima. Defaults em `AppProperties.Upload`.
+- **Health (SEC-15):** resultado do storage em cache 10 s, porque `/actuator/health` e publico.
+- **Export RGPD:** passou a incluir pagamentos e uploads (metadados, sem ficheiros).
+- **Front:** retorno do checkout decide pelo estado do pagamento (PAID/FAILED), nao so pelo saldo; fotos ate 30 MB de entrada, sempre reduzidas no cliente para <= 3,5 MB.
+- **Continua em aberto:** CAPTCHA, MFA, CSP sem unsafe-inline, credencial de dono da BD fora da app, fila humana de reembolsos parciais, moderacao/marca de IA.
+
+## ADR-027: Fornecedor de video = fal.ai (Kling 2.6 Std Motion Control) (2026-12-15)
+- Adapter `FalVideoProvider` (`VIDEO_PROVIDER=fal`, `FAL_KEY`). Queue API, resultado so aceite se HTTPS no CDN do fal. Teto duro `FAL_MAX_SUBMITS_PER_HOUR` (default 10): cada geracao gasta dinheiro real.
+- **Nao verificado contra a API real** (sem chave ate agora): primeiro teste de fumo com saldo pequeno e validacao humana do gasto.
+- Reserva: Alibaba Wan Animate. Higgsfield (Genjutsu/Kling) fica como alternativa se os termos de revenda forem favoraveis.
+- Em aberto: o resultado vive no CDN do fal (7+ dias): promessa dos 90 dias exige copiar o video para o nosso storage.
+
+### Teste de fumo fal.ai (2026-12-15) - resultados
+- A API aceita a chave e a fila funciona: submit 200, status por `queue.fal.run/fal-ai/kling-video/requests/{id}/status` (confirma o formato usado no adapter), resultado devolve 422 em caso de entrada invalida (o adapter trata como falha permanente => estorno).
+- **Video de referencia tem de ter largura E altura entre 512 px e 2160 px** (erro `input_value_error`). `video_url` nao aceita data URI: precisa de URL HTTPS (o nosso storage presigned serve). Um clip TikTok de 144x256 foi recusado.
+- Acao: validar a resolucao minima (512 px) na criacao de templates e em uploads de referencia (precisa de ffprobe/ffmpeg; hoje o VideoSanitizer nao le dimensoes).
+- Nenhuma geracao completou ainda: custo real e qualidade por medir.
+
+### Teste real fal.ai - geracao completa (2026-12-15)
+- Foto (selfie 1152x2048) + danca 720x1280 de 15,1 s -> video 720x1280, 14,5 s, 39,9 MB. Identidade e fundo (interior do carro) preservados; movimento do braco transferido.
+- **Tempo: ~5 min e 17 s** para 15 s de saida (fila + geracao). Custo estimado 14,5 s x US$0,07 = ~US$1,02 (confirmar no painel do fal).
+- **Ficheiro de ~40 MB** por video: egress/armazenamento relevantes; copiar para o nosso storage (promessa dos 90 dias) tem custo.
+- Lacuna fechada: jobs PROCESSING sem resposta do provedor estornam ao fim de `processing-timeout-seconds` (1800).
+- Referencia: ate 10 s para os templates (custo ~US$0,70, ~2 min).
+
+## ADR-028: Dois modos de video (2026-12-15)
+- **"Na minha foto"** (`MOTION_TRANSFER`, Kling Motion Control): a danca passa para a pessoa da foto, no cenario da FOTO. Melhor com foto de corpo inteiro/meio corpo. 40 moedas (10 s).
+- **"No video do trend"** (`PERSON_SWAP`, fal PixVerse Swap modo `person`): o utilizador entra no video original, mantendo cenario e coreografia do VIDEO; aceita selfie de rosto. 30 moedas (estimativa; custo ~US$0,20 ate 5 s, o dobro acima). **Qualidade NAO testada**: correr teste antes de vender.
+- So templates com `supports_swap = true` (curados: uma pessoa visivel, rosto claro, direitos de imagem do/da bailarino/a) mostram a escolha; nos outros nao aparece seletor. Swap nao admite cenario nem roteiro (400).
+- O modo escolhido persiste em sessionStorage por trend (sobrevive ao login e ao Stripe).
+- **VALIDACAO HUMANA:** o modo "No video do trend" poe o rosto do utilizador numa pessoa real do video do template: exige autorizacao/contrato de imagem de quem aparece no template.
+- Formato: tudo 9:16 (Reels/TikTok/Facebook Reels), ver memory/spec-formato-video.md.
+
+## ADR-029: Exportacao multi-rede (2026-12-15)
+Um master 1080x1920 serve as 4 redes; zona segura e guia de UI; feed 4:5 por blur-fill (corte central corta conteudo); capa escolhida pelo cliente entre 6 candidatos (nitidez sozinha falha). Limite de qualidade = fonte 720p do Kling Std; 1080p real exige teste pago (VALIDACAO HUMANA: teto). Detalhe em memory/spec-formato-video.md.
+
+## ADR-030: Kling 2.6 Pro como modelo por defeito (2026-12-15)
+Teste real (aprovado teto US$0,60): referencia 4,8 s + foto -> Pro: 1072x1920, 4,2 s, 21 MB, ~6 min (373 s). Custo ~US$0,47-0,54 (US$0,112/s). Comparado com Std ampliado: muito mais detalhe (dentes, pele, cabelo). Decisao: Pro por defeito (qualidade = retencao).
+Precos (V14): MOTION_TRANSFER 65 moedas (custo ~107c, margem 2,0x), SCRIPT 80. Sem vendas ainda, entao sem desvalorizar saldos. PERSON_SWAP continua 30 (PixVerse, nao testado, 720p).
+Gasto acumulado fal neste projeto: ~US$1,02 (Std) + ~US$0,5 (Pro) -> confirmar no dashboard. Pendente: duracao maxima 10 s para limitar custo; tempo de espera real ~6 min (mensagem honesta na app).
+
+## ADR-031: Qualidade escolhida pelo cliente (2026-12-15)
+MOTION_TRANSFER_STD ("Normal", Kling Std 720p, 40 moedas, custo ~65c, margem 2,0x) vs MOTION_TRANSFER ("Maxima qualidade", Pro 1080p, 65). Roteiro so em Maxima. Inspirado em concorrente (niveis de qualidade + preco antes de gerar); NAO copiamos o "colar link de video de terceiros". Arsenal: videos descarregados pelo fundador ficam em arsenal/ (manifest.json, direitos nao-licenciado = so teste privado).
+
+## ADR-032: Upload de foto, defesa em profundidade (2026-12-15)
+Cliente: input `accept` so com tipos de imagem (sem `capture`, abre a galeria); antes de descodificar: extensao permitida (sem dupla extensao), magic bytes (JPEG/PNG/WebP/HEIC; SVG, PDF, ZIP, EXE recusados mesmo com nome .jpg), tecto de 120 MP lido do cabecalho (anti bomba de descompressao), 30 MB de entrada; a foto e re-desenhada em canvas (JPEG <= 3,5 MB, sem EXIF/GPS). Servidor (ja existia): magic bytes, re-codificacao ImageIO (descarta polyglots/metadados), 16 MP, 2 decodificacoes em paralelo, quota 30/dia e 200 guardadas, nome original descartado.
+Limite honesto: o HTML nao consegue esconder a opcao "Ficheiros" no iOS; por isso a validacao por conteudo e que protege, nao o seletor.
+
+## ADR-033 — Cópia do vídeo final para o nosso storage (V16)
+- Problema: o CDN da fal guarda o resultado ~7 dias; prometemos 90 (ADR-017).
+- Decisão: `ResultArchiver` (worker) copia o MP4 para `results/{user}/{job}.mp4` e o utilizador recebe link assinado (2 h) do NOSSO bucket. `markSucceeded` continua rápido e guarda o link original; a cópia é assíncrona, com até 8 tentativas (`archive_attempts`).
+- Segurança (URL vem de terceiros): só https, allowlist de hosts (`fal.media`, `fal.run` + subdomínios), sem redirects, máx. 150 MB, content-type e assinatura `ftyp` validados; objeto apagado na retenção e no apagamento de conta.
+- Ainda NÃO decodifica o vídeo (sem ffmpeg): master 1080p, 4:5 blur-fill e capas continuam por fazer.
+- Risco aberto: se a cópia falhar 8 vezes, o vídeo só existe no CDN da fal (~7 dias). Monitorizar `event=result_archive_failed`.
+
+## ADR-034 — Export multi-rede (V17): master 1080x1920, feed 4:5 e 6 capas
+- Worker `ExportService` (depois do arquivo, ADR-033) lê o vídeo do NOSSO bucket e o `VideoExporter` gera: `master.mp4` (1080x1920, H.264 High CRF 17, lanczos+cas, bt709, faststart), `feed_4x5.mp4` (1080x1350, vídeo inteiro sobre fundo desfocado, nunca corte ao centro) e 6 `cover_N.jpg` (o quadro mais nítido por sexto do vídeo, variância do laplaciano). Entrada ~9:16 (±2%, ex.: Kling Pro 1072x1920) é ampliada e aparada sem barras; outra proporção entra em blur-fill.
+- API: `GET /generations/{id}/export` (dono apenas; links assinados 2 h com Content-Disposition attachment). Web: `/videos/[id]` "Pronto para publicar" com guia de zona segura (x 6–94 %, y 14–76 %, só guia no ecrã), escolha de capa com moldura 3:4 da grelha do Instagram, aviso para marcar conteúdo IA.
+- Segurança: agora há DECODERS sobre ficheiro de terceiros. Mitigações: só ficheiro local (`-protocol_whitelist file`), ambiente limpo, sem stdin, timeout 300 s, 1 export de cada vez, ffprobe valida dimensões (256–4096) e duração (0,5–60 s) antes de codificar, dir 0700, container non-root/read-only. Purga e apagamento de conta removem também estes objetos.
+- Verificado: 5 testes do exportador no ffmpeg alpine; E2E no contentor real com o vídeo Kling Pro (6 capas, master 1080x1920, feed 1080x1350, purga a 404 no S3). NÃO verificado: ecrã no browser autenticado, Safari/iOS (download com Content-Disposition), CPU/tempo no Railway.
+- Risco: com `preset slow` em vCPU partilhada o export pode demorar >1 min e bloqueia o tick do worker (poll dos outros jobs atrasa). Medir no Railway; se preciso, `medium` ou worker próprio.
+- Zona segura e dimensões: fontes divergem (blogs, não docs oficiais): rever com publicação real em cada rede.
+- ADR-034 (nota, verificado no browser): o BFF da Vercel (`web/src/app/api/v1/[...path]/route.ts`) só deixa passar caminhos de uma allowlist. Todo o endpoint novo do backend tem de ser acrescentado lá, senão devolve 404 em produção (aconteceu com `/generations/{id}/export`, corrigido). O ecrã /videos/[id] foi visto em telemóvel (estado "a preparar" real via BFF+backend; estado pronto com ficheiros locais, porque o storage local do Docker não é acessível do browser).
+
+## ADR-035 — Registo sem email em dev (AUTH_AUTO_VERIFY_EMAIL)
+- Sem envio de email, o registo local ficava preso em "confirme o email". `DevAuthPolicy` + flag `AUTH_AUTO_VERIFY_EMAIL` (só no `docker-compose.yml` local): a conta nasce verificada e a API devolve `autoVerified:true` (o ecrã mostra "Conta criada" + Entrar). Quem já tentou registar e ficou por verificar repete o registo com o mesmo email e a senha nova passa a valer.
+- Segurança: com a flag ligada em produção qualquer pessoa registaria o email de outra. O arranque RECUSA a flag fora dos perfis `local`/`test` (falha o boot, não ignora). `prod` é o perfil por defeito da imagem. NUNCA pôr esta variável no Railway.
+- Quando houver envio de email (Resend): remover a flag do compose e testar o fluxo normal (EmailVerificationTest já cobre).
+
+## ADR-036 — Textos legais v2 (16/12/2026)
+Termos e Privacidade reescritos só com o que o produto faz (fal.ai fora do EEE, Stripe, Resend, Railway/Vercel, fotos 30 d, vídeos 90 d, renúncia 14 d, estorno em falha). Continuam "versão de trabalho": faltam NEXT_PUBLIC_LEGAL_* (nome, NIF, morada, email) e revisão de advogado. Decisões de negócio a confirmar: política de devolução quando o vídeo sai mau (Termos 4), moedas sem prazo de validade, e se o fal.ai não treina com os dados (DPA/ZDR).
+
+## ADR-037 — Auditoria local completa (16/12/2026): guard do segredo do BFF e teto de emails por destinatario
+- Contexto: auditoria L2 antes do lancamento. 2 achados corrigidos em codigo (SEC-11 e SEC-12), restantes sao configuracao a cargo do fundador.
+- SEC-11 (MEDIO): registo repetido do mesmo email (conta por verificar OU ja verificada) enviava um email por tentativa; o limite por IP nao impede varios IPs bombardearem a caixa de alguem (e queimar a reputacao do dominio no Resend). Agora no maximo 5 emails/hora por destinatario (`AuthService.mailBudgetLeft`); a resposta HTTP continua uniforme.
+- SEC-12 (ALTO operacional): sem `BFF_SHARED_SECRET` (>=32 chars) em producao o IP do cliente nao e verificavel e todo o site cai no MESMO contador de auth (10/min). `BffSecretPolicy` recusa o arranque em `prod` sem o segredo.
+- Teste `RefreshTokenTest.concurrent refresh` era instavel (429 do limite por IP partilhado); agora limpa `rate_limits` antes. Nao era falha do refresh.
+- Config a cargo do fundador (nao e codigo): `FAL_MAX_SUBMITS_PER_HOUR` (default 10, global por instancia: o 11.o cliente da hora e recusado e estornado) tem de ser decidido com o teto de gasto da fal; nunca `AUTH_AUTO_VERIFY_EMAIL` fora de local.

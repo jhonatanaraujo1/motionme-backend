@@ -1,0 +1,100 @@
+spring:
+  application:
+    name: motionme
+  # Runtime: role de privilegio minimo (DML). Criada/atualizada pelo RuntimeRoleProvisioner apos cada migrate.
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_APP_USER}
+    password: ${DB_APP_PASSWORD}
+    hikari:
+      maximum-pool-size: 10
+  # Migracoes: role DONA do schema (DDL). Nunca usada pelo pool da aplicacao.
+  flyway:
+    url: ${DB_URL}
+    user: ${DB_USER}
+    password: ${DB_PASSWORD}
+  servlet:
+    multipart:
+      max-file-size: 55MB
+      max-request-size: 56MB
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+  forward-headers-strategy: native
+  error:
+    include-message: never
+    include-stacktrace: never
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+      show-components: never
+
+app:
+  video-provider: ${VIDEO_PROVIDER}
+  fal:
+    api-key: ${FAL_KEY:}
+    model: ${FAL_MODEL:fal-ai/kling-video/v2.6/pro/motion-control}
+    standard-model: ${FAL_STANDARD_MODEL:fal-ai/kling-video/v2.6/standard/motion-control}
+    swap-model: ${FAL_SWAP_MODEL:fal-ai/pixverse/swap}
+    max-submits-per-hour: ${FAL_MAX_SUBMITS_PER_HOUR:10}
+  public-url: ${APP_PUBLIC_URL}
+  email:
+    provider: ${EMAIL_PROVIDER}
+    resend-api-key: ${RESEND_API_KEY:}
+    from: ${EMAIL_FROM}
+  jwt:
+    secret: ${JWT_SECRET}
+    ttl-minutes: 15
+    refresh-idle-days: 7
+    refresh-max-days: 30
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS}
+  stripe:
+    secret-key: ${STRIPE_SECRET_KEY}
+    webhook-secret: ${STRIPE_WEBHOOK_SECRET}
+    success-url: ${STRIPE_SUCCESS_URL}
+    cancel-url: ${STRIPE_CANCEL_URL}
+  storage:
+    endpoint: ${STORAGE_ENDPOINT:}
+    region: ${STORAGE_REGION}
+    bucket: ${STORAGE_BUCKET}
+    access-key: ${STORAGE_ACCESS_KEY}
+    secret-key: ${STORAGE_SECRET_KEY}
+    path-style: ${STORAGE_PATH_STYLE:false}
+    auto-create-bucket: ${STORAGE_AUTO_CREATE_BUCKET:false}
+    public-endpoint: ${STORAGE_PUBLIC_ENDPOINT:}
+  dev:
+    # SO local/test: o arranque recusa isto noutros perfis (ver DevAuthPolicy).
+    auto-verify-email: ${AUTH_AUTO_VERIFY_EMAIL:false}
+  media:
+    ffmpeg-path: ${FFMPEG_PATH:ffmpeg}
+    ffmpeg-required: ${FFMPEG_REQUIRED:true}
+    timeout-seconds: 60
+  upload:
+    max-photo-bytes: 10485760
+    max-video-bytes: 52428800
+    retention-days: ${UPLOAD_RETENTION_DAYS:30}
+  consent:
+    current-version: v2
+  pricing:
+    min-margin: 1.5
+    vat-rate: 0.23
+    gateway-fee-pct: 0.029
+    gateway-fee-fixed-cents: 25
+    max-video-seconds: 10
+  worker:
+    poll-interval-ms: 5000
+    pending-timeout-seconds: 300
+  bff-shared-secret: ${BFF_SHARED_SECRET:}
+  library:
+    retention-days: 90

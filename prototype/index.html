@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MotionMe — protótipo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Instrument+Serif:ital@1&display=swap" rel="stylesheet">
+<style>
+:root{
+  --n950:#0C0B10;--n900:#15141C;--n800:#1D1B27;--n700:#2A2838;--n600:#4A4760;--n500:#6E6A87;--n300:#A9A5BF;--n200:#CFCCDD;--n100:#E9E7F1;
+  --v100:#E0D8FF;--v200:#C4B5FF;--v300:#A28DFF;--v500:#7C5CFF;--v600:#6642F0;--v900:#2C1A7A;
+  --a100:#FFE9B8;--a300:#FFC95C;--a500:#FFB020;--a600:#E69500;--a900:#5C3A00;
+  --ok:#3DDC97;--ok-bg:#0F3D2B;--warn-bg:#3A2A05;--err:#FF6B6B;--err-bg:#3D1519;--info:#5BC0FF;
+  --tx:#F4F3F8;--tx2:#A9A5BF;--tx3:#8B87A3;--on-cta:#1A1200;
+  --font:'Plus Jakarta Sans',system-ui,-apple-system,'Segoe UI',sans-serif;--serif:'Instrument Serif',Georgia,serif;
+  --spring:cubic-bezier(.34,1.56,.64,1);--ease:cubic-bezier(.4,0,.2,1);
+}
+*{box-sizing:border-box;margin:0}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--n950);color:var(--tx);font:400 16px/1.6 var(--font);min-height:100vh;padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+a{color:var(--v300)}
+:focus-visible{outline:2px solid var(--v300);outline-offset:2px;border-radius:8px}
+.wrap{max-width:1120px;margin:0 auto;padding:0 16px}
+.demo-ribbon{background:var(--v900);color:var(--v100);font-size:12px;text-align:center;padding:6px 12px}
+.eyebrow{font-size:12px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--v300)}
+h1,h2,h3{letter-spacing:-.02em}
+.display{font-size:clamp(36px,6vw,64px);font-weight:800;letter-spacing:-.03em;line-height:1.05}
+.display em{font-family:var(--serif);font-style:italic;font-weight:400;color:var(--a300)}
+h2{font-size:clamp(22px,2.5vw,32px);font-weight:700;line-height:1.2}
+h3{font-size:18px;font-weight:600;line-height:1.3}
+.muted{color:var(--tx2)}.small{font-size:14px}.tert{color:var(--tx3)}
+
+/* header */
+header{position:sticky;top:0;z-index:20;background:rgba(12,11,16,.86);backdrop-filter:blur(12px);border-bottom:1px solid var(--n700)}
+.bar{display:flex;align-items:center;gap:16px;height:60px}
+.logo{min-height:44px;font-weight:800;font-size:20px;letter-spacing:-.03em;color:var(--tx);text-decoration:none;display:flex;align-items:center;gap:8px}
+.logo i{width:24px;height:24px;border-radius:8px;background:linear-gradient(135deg,var(--v500),#FF4FA3);display:inline-block}
+nav.top{display:flex;gap:4px;margin-left:8px}
+nav.top button{padding:10px 14px;border-radius:999px;color:var(--tx2);font-weight:600;min-height:44px}
+nav.top button.on{color:var(--tx);background:var(--n800)}
+.sp{flex:1}
+.pill{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border-radius:999px;background:var(--n800);border:1px solid var(--n700);font-weight:700;transition:all 150ms var(--ease)}
+.pill:hover{border-color:var(--v500)}
+.pill .dot{width:10px;height:10px;border-radius:50%;background:var(--a500)}
+.pill.pending .dot{background:var(--info);animation:pulse 1.4s infinite}
+@keyframes pulse{50%{opacity:.3}}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 24px;border-radius:14px;font-weight:700;transition:all 150ms var(--ease)}
+.btn.cta{background:var(--a500);color:var(--on-cta);box-shadow:0 8px 24px rgba(255,176,32,.25)}
+.btn.cta:hover{background:var(--a300);transform:translateY(-1px)}
+.btn.cta:active{transform:translateY(0) scale(.98)}
+.btn.cta[disabled]{background:var(--n700);color:var(--tx3);box-shadow:none;cursor:not-allowed;transform:none}
+.btn.sec{background:var(--n800);border:1px solid var(--n700)}
+.btn.sec:hover{border-color:var(--v500)}
+.btn.ghost{color:var(--v300);min-height:44px;padding:0 12px}
+.btn.block{width:100%}
+.btn.sm{min-height:44px;padding:0 16px;font-size:14px;border-radius:12px}
+
+/* tab bar mobile */
+.tabbar{display:none;position:fixed;left:0;right:0;bottom:0;z-index:20;background:rgba(21,20,28,.96);backdrop-filter:blur(12px);border-top:1px solid var(--n700);padding:6px 16px calc(6px + env(safe-area-inset-bottom))}
+.tabbar button{flex:1;min-height:52px;color:var(--tx2);font-size:12px;font-weight:600;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border-radius:12px}
+.tabbar button.on{color:var(--a300)}
+.tabbar svg{width:22px;height:22px}
+@media(max-width:720px){nav.top{display:none}.tabbar{display:flex}.hide-m{display:none}}
+
+/* hero + chips */
+.hero{padding:40px 0 16px}
+.hero p{margin-top:12px;font-size:18px;max-width:560px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:16px 0;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;min-height:44px;padding:0 18px;border-radius:999px;background:var(--n800);border:1px solid var(--n700);font-weight:600;color:var(--tx2);transition:all 150ms var(--ease)}
+.chip.on{background:var(--v600);border-color:var(--v500);color:#fff}
+
+/* grid */
+.grid{display:grid;gap:16px;grid-template-columns:repeat(2,1fr)}
+@media(min-width:600px){.grid{grid-template-columns:repeat(3,1fr)}}
+@media(min-width:960px){.grid{grid-template-columns:repeat(4,1fr)}}
+.card{position:relative;border-radius:16px;overflow:hidden;background:var(--n900);border:1px solid var(--n700);display:flex;flex-direction:column;transition:transform 250ms var(--spring),border-color 150ms}
+.card:hover{transform:translateY(-4px);border-color:var(--v500)}
+.thumb{position:relative;aspect-ratio:9/16;width:100%;overflow:hidden}
+.thumb::before{content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.18) 50%,transparent 70%);background-size:250% 100%;animation:shine 3.2s linear infinite}
+@keyframes shine{from{background-position:150% 0}to{background-position:-100% 0}}
+.thumb .big{position:absolute;left:12px;right:12px;bottom:56px;font-weight:800;font-size:22px;line-height:1.1;letter-spacing:-.02em;text-shadow:0 2px 16px rgba(0,0,0,.4)}
+.thumb .play{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:52px;height:52px;border-radius:50%;background:rgba(0,0,0,.35);display:grid;place-items:center;backdrop-filter:blur(4px)}
+.tag{position:absolute;top:10px;left:10px;font-size:11px;font-weight:800;letter-spacing:.06em;padding:4px 10px;border-radius:999px;background:var(--a500);color:var(--on-cta)}
+.tag.top{background:var(--v500);color:#fff}.tag.new{background:var(--ok);color:#06281a}
+.ai{position:absolute;top:10px;right:10px;font-size:11px;font-weight:700;padding:4px 8px;border-radius:8px;background:rgba(0,0,0,.55);color:#fff;backdrop-filter:blur(4px)}
+.dur{position:absolute;right:10px;bottom:10px;font-size:12px;font-weight:700;background:rgba(0,0,0,.55);padding:2px 8px;border-radius:8px}
+.card .meta{padding:12px;display:flex;flex-direction:column;gap:8px}
+.card .meta .row{display:flex;justify-content:space-between;gap:8px;font-size:14px}
+.card .btn{width:100%}
+
+.skel{background:linear-gradient(90deg,var(--n900) 25%,var(--n800) 50%,var(--n900) 75%);background-size:200% 100%;animation:shim 1.4s ease-in-out infinite;border-radius:16px;aspect-ratio:9/16}
+@keyframes shim{from{background-position:-200% 0}to{background-position:200% 0}}
+
+section.blk{padding:56px 0 0}
+section.blk>h2{margin-bottom:8px}
+.steps3{display:grid;gap:16px;margin-top:24px}
+@media(min-width:720px){.steps3{grid-template-columns:repeat(3,1fr)}}
+.step{background:var(--n900);border:1px solid var(--n700);border-radius:16px;padding:24px}
+.step b.n{display:inline-grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--v900);color:var(--v200);margin-bottom:12px}
+
+/* packs */
+.packs{display:grid;gap:16px;margin-top:24px}
+@media(min-width:720px){.packs{grid-template-columns:repeat(3,1fr)}}
+.pack{position:relative;text-align:left;background:var(--n900);border:2px solid var(--n700);border-radius:16px;padding:20px;transition:all 150ms var(--ease);display:block;width:100%}
+.pack:hover{border-color:var(--v500)}
+.pack.sel{border-color:var(--a500);background:var(--n800)}
+.pack .best{position:absolute;top:-12px;left:16px;background:var(--a500);color:var(--on-cta);font-size:11px;font-weight:800;letter-spacing:.06em;padding:3px 10px;border-radius:999px}
+.pack .price{font-size:28px;font-weight:800;letter-spacing:-.02em}
+.pack .coins{font-weight:700;color:var(--a300)}
+.packs.compact{gap:14px!important}
+.packs.compact .pack{display:grid;grid-template-columns:1fr auto;column-gap:12px;align-items:center;padding:12px 16px;min-height:64px}
+.packs.compact .pack .price{grid-column:2;grid-row:1/3;font-size:22px}
+.packs.compact .pack .tert{display:none}
+.toast{pointer-events:none}
+
+/* faq */
+details{background:var(--n900);border:1px solid var(--n700);border-radius:12px;padding:0 16px;margin-top:8px}
+summary{min-height:52px;display:flex;align-items:center;font-weight:600;cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";margin-left:auto;color:var(--tx3);font-size:22px}
+details[open] summary::after{content:"–"}
+details p{padding:0 0 16px;color:var(--tx2)}
+
+footer{margin-top:72px;border-top:1px solid var(--n700);padding:32px 0 24px;color:var(--tx3);font-size:14px}
+footer .links{display:flex;flex-wrap:wrap;gap:16px;margin-bottom:12px}
+footer a{color:var(--tx2);display:inline-block;padding:12px 0;min-height:44px}
+
+/* generate */
+.gen{display:grid;gap:24px;padding:24px 0 24px}
+@media(min-width:860px){.gen{grid-template-columns:360px 1fr;gap:48px;padding-top:40px}}
+.stage{position:relative;aspect-ratio:9/16;max-height:36vh;border-radius:24px;overflow:hidden;margin:0 auto;width:100%;max-width:360px}
+.stage::before{content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.18) 50%,transparent 70%);background-size:250% 100%;animation:shine 3.2s linear infinite}
+@media(min-width:860px){.stage{max-height:62vh}}
+.stage .big{position:absolute;left:20px;right:20px;bottom:24px;font-size:30px;font-weight:800;line-height:1.05;letter-spacing:-.03em}
+.steps{display:flex;flex-direction:column;gap:16px}
+.box{background:var(--n900);border:1px solid var(--n700);border-radius:16px;padding:20px}
+.box h3{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+.box h3 b{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--v900);color:var(--v200);font-size:14px}
+.drop{display:grid;place-items:center;text-align:center;min-height:168px;border:2px dashed var(--n600);border-radius:16px;padding:16px;cursor:pointer;transition:all 150ms var(--ease);background:var(--n950)}
+.drop:hover,.drop.over{border-color:var(--v500);background:var(--n900)}
+.drop img{max-height:240px;max-width:100%;border-radius:12px}
+.field{width:100%;min-height:48px;padding:12px 16px;border-radius:12px;background:var(--n950);border:1px solid var(--n600);font-size:16px}
+.field:focus{outline:2px solid var(--v500);border-color:var(--v500)}
+label.lbl{display:block;font-size:14px;font-weight:600;margin:12px 0 6px}
+.err{color:var(--err);font-size:14px;margin-top:8px}
+.opt{border-top:1px solid var(--n700);margin-top:12px;padding-top:4px}
+.opt summary{min-height:48px}
+.cta-bar{position:sticky;bottom:calc(64px + env(safe-area-inset-bottom));z-index:10;background:var(--n950);border-top:1px solid var(--n700);padding:12px 0 8px}
+@media(min-width:721px){.cta-bar{bottom:0}}
+.cta-bar .row{display:flex;justify-content:space-between;font-size:14px;margin-bottom:8px;color:var(--tx2)}
+.trust{margin-top:8px;font-size:13px;color:var(--tx3);text-align:center}
+
+/* library */
+.libhead{display:flex;align-items:end;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:32px 0 0}
+.state{padding:12px;font-size:14px;display:flex;flex-direction:column;gap:8px}
+.badge{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px;width:fit-content}
+.badge.ok{background:var(--ok-bg);color:var(--ok)}.badge.gen{background:#1c2e44;color:var(--info)}.badge.fail{background:var(--err-bg);color:var(--err)}.badge.exp{background:var(--n700);color:var(--tx2)}.badge.warn{background:var(--warn-bg);color:var(--a300)}
+.prog{display:flex;gap:4px}.prog i{flex:1;height:4px;border-radius:2px;background:var(--n700)}.prog i.on{background:var(--info)}.prog i.cur{background:var(--info);animation:pulse 1.2s infinite}
+.thumb.expired{filter:grayscale(1) brightness(.4)}
+.thumb.blur .big{filter:blur(6px)}
+.empty{text-align:center;padding:72px 16px;background:var(--n900);border:1px dashed var(--n600);border-radius:24px;margin-top:24px}
+.empty h3{margin-bottom:8px}
+
+/* sheet */
+.backdrop{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center;animation:fade 200ms var(--ease)}
+@keyframes fade{from{opacity:0}}
+.sheet{width:100%;max-width:520px;max-height:92vh;overflow:auto;background:var(--n900);border:1px solid var(--n700);border-radius:24px 24px 0 0;padding:24px 20px calc(24px + env(safe-area-inset-bottom));animation:up 280ms var(--spring)}
+@keyframes up{from{transform:translateY(40px);opacity:0}}
+@media(min-width:720px){.backdrop{align-items:center}.sheet{border-radius:24px}}
+.sheet .hd{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px}
+.x{width:44px;height:44px;border-radius:50%;background:var(--n800);font-size:20px;color:var(--tx2)}
+.tabs{display:flex;gap:6px;background:var(--n950);padding:4px;border-radius:14px;margin:16px 0}
+.tabs button{flex:1;min-height:44px;border-radius:10px;font-weight:600;color:var(--tx2);font-size:14px}
+.tabs button.on{background:var(--n700);color:var(--tx)}
+.check{display:flex;gap:12px;align-items:flex-start;font-size:14px;color:var(--tx2);margin:16px 0;cursor:pointer}
+.check input{width:24px;height:24px;flex:none;accent-color:var(--a500);margin-top:2px}
+.ref{background:var(--n950);border:1px solid var(--n700);border-radius:12px;padding:16px;display:grid;grid-template-columns:auto 1fr;gap:6px 16px;font-variant-numeric:tabular-nums;margin:12px 0}
+.ref b{font-size:18px;letter-spacing:.04em}
+.center{text-align:center}.mt{margin-top:16px}
+.spin{width:36px;height:36px;border-radius:50%;border:3px solid var(--n700);border-top-color:var(--a500);animation:rot 800ms linear infinite;margin:16px auto}
+@keyframes rot{to{transform:rotate(360deg)}}
+.player{position:relative;aspect-ratio:9/16;max-height:60vh;margin:0 auto;border-radius:16px;overflow:hidden}
+
+/* toast + cookie + demo */
+.toast{position:fixed;left:50%;top:72px;transform:translateX(-50%);z-index:80;background:var(--n100);color:#15141C;padding:12px 20px;border-radius:14px;font-weight:600;max-width:92vw;animation:up 280ms var(--spring)}
+.cookie{position:fixed;left:16px;right:16px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:30;max-width:560px;background:var(--n800);border:1px solid var(--n700);border-radius:16px;padding:14px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:14px}
+@media(min-width:721px){.cookie{bottom:16px;left:16px;right:auto}}
+.cookie .btns{display:flex;gap:8px;margin-left:auto}
+.demo{position:fixed;right:12px;top:132px;z-index:60;background:var(--n800);border:1px solid var(--v500);border-radius:14px;padding:10px;font-size:12px;width:196px;display:none}
+.demo.open{display:block}
+.demo button{display:block;width:100%;text-align:left;padding:8px;border-radius:8px;color:var(--tx);font-size:12px}
+.demo button:hover{background:var(--n700)}
+.demo label{display:flex;gap:8px;padding:8px;align-items:center}
+.demo-toggle{position:fixed;right:12px;top:96px;z-index:61;background:var(--v600);color:#fff;border-radius:999px;font-size:12px;font-weight:700;padding:6px 12px;min-height:32px}
+@media(max-width:720px){.demo-toggle{right:8px}.demo{right:8px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="demo-ribbon">Protótipo clicável · dados de exemplo · nada é enviado nem cobrado</div>
+<header><div class="wrap bar">
+  <a class="logo" href="#/" aria-label="MotionMe, página inicial"><i></i>MotionMe</a>
+  <nav class="top" aria-label="Principal">
+    <button data-go="/" id="nav-home">Trends</button>
+    <button data-go="/videos" id="nav-videos">Meus vídeos</button>
+  </nav>
+  <span class="sp"></span>
+  <button class="pill" id="balance" aria-label="Saldo de moedas, abrir compra"></button>
+  <button class="btn sec sm hide-m" id="login-btn">Entrar</button>
+</div></header>
+
+<main id="app" class="wrap" tabindex="-1"></main>
+
+<nav class="tabbar" aria-label="Principal">
+  <button data-go="/" id="tab-home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 11l8-7 8 7v9a1 1 0 01-1 1h-4v-6H9v6H5a1 1 0 01-1-1z"/></svg>Trends</button>
+  <button data-go="/videos" id="tab-videos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9l5 3-5 3z"/></svg>Meus vídeos<span id="tab-count"></span></button>
+</nav>
+
+<div id="sheet-root"></div>
+<div id="toast-root"></div>
+<div id="cookie-root"></div>
+
+<button class="demo-toggle" id="demo-toggle">Modo demo</button>
+<div class="demo" id="demo" role="region" aria-label="Controlos de demonstração">
+  <b style="padding:8px;display:block">Controlos de demo</b>
+  <button id="d-coins">+60 moedas</button>
+  <button id="d-seed">Carregar vídeos de exemplo</button>
+  <button id="d-reset">Reiniciar tudo</button>
+  <label><input type="checkbox" id="d-fail"> Simular falha do fornecedor</label>
+</div>
+
+<script>
+'use strict';
+/* ---------- dados de exemplo ---------- */
+const COST_BASE=30, COST_SCRIPT=50, COST_SCENERY=10, RETENTION_DAYS=90;
+const PACKS=[
+  {code:'STARTER',name:'Starter',coins:100,cents:499},
+  {code:'PRO',name:'Pro',coins:500,cents:2199,best:true},
+  {code:'MAX',name:'Max',coins:1300,cents:5499}
+];
+const CATS=[['todas','Todas'],['danca','Dança'],['cenas','Cenas'],['portugal','Portugal'],['familia','Família']];
+const TEMPLATES=[
+  {id:'danca-viral',title:'Dança viral',cat:'danca',badge:'EM ALTA',dur:8,g:['#7C5CFF','#FF4FA3']},
+  {id:'lobby-hotel',title:'Lobby de hotel',cat:'cenas',badge:'TOP',dur:8,g:['#0EA5E9','#6366F1']},
+  {id:'noite-de-gala',title:'Noite de gala',cat:'cenas',badge:'NOVO',dur:10,g:['#F59E0B','#B91C1C']},
+  {id:'arraial',title:'Arraial de Santo António',cat:'portugal',badge:'NOVO',dur:8,g:['#16A34A','#F59E0B']},
+  {id:'nazare',title:'Onda gigante da Nazaré',cat:'portugal',badge:'',dur:10,g:['#0891B2','#1E3A8A']},
+  {id:'fado',title:'Fado no palco',cat:'portugal',badge:'',dur:9,g:['#7C2D12','#111827']},
+  {id:'pista',title:'Pai e mãe na pista',cat:'familia',badge:'',dur:8,g:['#EC4899','#8B5CF6']},
+  {id:'passadeira',title:'Passadeira vermelha',cat:'cenas',badge:'TOP',dur:7,g:['#DC2626','#4C1D95']}
+];
+const tpl=id=>TEMPLATES.find(t=>t.id===id);
+const grad=t=>`linear-gradient(160deg,${t.g[0]},${t.g[1]})`;
+const eur=c=>(c/100).toLocaleString('pt-PT',{style:'currency',currency:'EUR'});
+const fmtDate=ms=>new Date(ms).toLocaleDateString('pt-PT',{day:'numeric',month:'short',year:'numeric'});
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const DAY=86400000;
+
+/* ---------- estado ---------- */
+const fresh=()=>({user:null,consent:false,balance:0,pendingCoins:0,jobs:[],photo:null,photoErr:'',opts:{scenery:false,script:false},tplId:null,filter:'todas',vfilter:'todos',cookie:true,fail:false,loading:true});
+let S=fresh();
+let timers=[];
+const $=s=>document.querySelector(s);
+
+/* ---------- roteamento ---------- */
+function route(){return location.hash.replace(/^#/,'')||'/'}
+function go(p){location.hash=p}
+window.addEventListener('hashchange',()=>{render();window.scrollTo(0,0);$('#app').focus({preventScroll:true})});
+
+/* ---------- ícones ---------- */
+const PLAY='<svg width="22" height="22" viewBox="0 0 24 24" fill="#fff"><path d="M8 5v14l11-7z"/></svg>';
+
+/* ---------- renderização ---------- */
+function render(){
+  const r=route();
+  const m=r.match(/^\/t\/([a-z0-9-]+)$/);
+  updateChrome(r);
+  const app=$('#app');
+  if(r==='/videos')app.innerHTML=libraryView();
+  else if(m&&tpl(m[1])){S.tplId=m[1];app.innerHTML=generateView()}
+  else app.innerHTML=homeView();
+  bind();
+  renderCookie();
+}
+function updateChrome(r){
+  const b=$('#balance');
+  b.className='pill'+(S.pendingCoins?' pending':'');
+  b.innerHTML=`<span class="dot"></span>${S.user?S.balance+' moedas':'Moedas'}${S.pendingCoins?` <span class="small tert">+${S.pendingCoins} a aguardar</span>`:''}`;
+  $('#login-btn').textContent=S.user?'Sair':'Entrar';
+  ['nav-home','tab-home'].forEach(i=>$('#'+i).classList.toggle('on',r==='/'||r.startsWith('/t/')));
+  ['nav-videos','tab-videos'].forEach(i=>$('#'+i).classList.toggle('on',r==='/videos'));
+  const gen=S.jobs.filter(j=>j.status==='generating').length;
+  $('#tab-count').textContent=gen?` (${gen})`:'';
+}
+
+function cardHTML(t){
+  const tag=t.badge?`<span class="tag ${t.badge==='TOP'?'top':t.badge==='NOVO'?'new':''}">${t.badge}</span>`:'';
+  return `<article class="card"><div class="thumb" style="background:${grad(t)}" role="img" aria-label="Trend ${esc(t.title)}">
+    ${tag}<span class="ai">IA</span><span class="play">${PLAY}</span>
+    <div class="big">${esc(t.title)}</div><span class="dur">${t.dur} s</span></div>
+    <div class="meta"><button class="btn cta sm" data-go="/t/${t.id}">Usar esta trend</button></div></article>`;
+}
+
+function homeView(){
+  const list=TEMPLATES.filter(t=>S.filter==='todas'||t.cat===S.filter);
+  const grid=S.loading?Array(8).fill('<div class="skel" aria-hidden="true"></div>').join(''):list.map(cardHTML).join('');
+  return `
+  <section class="hero">
+    <p class="eyebrow">Trends em vídeo com a sua cara</p>
+    <h1 class="display" style="margin-top:8px">Escolha a trend.<br>Mande uma foto.<br><em>Já está a dançar.</em></h1>
+    <p class="muted">Pague em euros, com MB WAY. Se falhar, devolvemos as moedas.</p>
+  </section>
+  <div class="chips" role="tablist" aria-label="Categorias">${CATS.map(([k,l])=>`<button class="chip ${S.filter===k?'on':''}" data-filter="${k}" role="tab" aria-selected="${S.filter===k}">${l}</button>`).join('')}</div>
+  <div class="grid" aria-live="polite">${grid}</div>
+
+  <section class="blk"><h2>Como funciona</h2>
+    <div class="steps3">
+      <div class="step"><b class="n">1</b><h3>Escolha a trend</h3><p class="muted small mt">Dança, cenas de cinema, festas portuguesas.</p></div>
+      <div class="step"><b class="n">2</b><h3>Envie uma foto</h3><p class="muted small mt">Rosto de frente, boa luz. Pode ver o custo antes de gerar.</p></div>
+      <div class="step"><b class="n">3</b><h3>Receba o vídeo</h3><p class="muted small mt">Fica em "Meus vídeos". Avisamos por email quando estiver pronto.</p></div>
+    </div></section>
+
+  <section class="blk" id="precos"><h2>Moedas, sem subscrição</h2>
+    <p class="muted">Um vídeo custa ${COST_BASE} moedas. As moedas não expiram. Preços com IVA incluído.</p>
+    <div class="packs">${PACKS.map(p=>packCard(p,false)).join('')}</div>
+    <p class="small tert mt">Pague com MB WAY, cartão ou Multibanco.</p></section>
+
+  <section class="blk"><h2>Perguntas frequentes</h2>
+    <details><summary>E se o vídeo falhar?</summary><p>Devolvemos as moedas automaticamente e mostramos a mensagem no seu vídeo. Pode tentar de novo com um toque.</p></details>
+    <details><summary>Quanto tempo ficam guardados os vídeos?</summary><p>${RETENTION_DAYS} dias a contar de quando ficam prontos. Mostramos a data em cada vídeo e avisamos antes de expirar.</p></details>
+    <details><summary>Posso usar a foto de outra pessoa?</summary><p>Só com autorização expressa dessa pessoa, que tem de ter 18 anos ou mais. Aceita isto uma vez, antes do primeiro vídeo.</p></details>
+    <details><summary>Os preços incluem IVA?</summary><p>Sim. O valor que vê é o valor que paga, em euros.</p></details>
+    <details><summary>Posso desistir de uma compra?</summary><p>As moedas são entregues de imediato, por isso, antes de pagar, pede-lhe-emos que aceite perder o direito de livre resolução de 14 dias. Enviamos a confirmação por email.</p></details>
+  </section>
+  ${footerHTML()}`;
+}
+function packCard(p,selectable,sel){
+  const videos=Math.floor(p.coins/COST_BASE);
+  const per=eur(Math.round(p.cents/(p.coins/COST_BASE)));
+  const tag=selectable?'button':'div';
+  return `<${tag} class="pack ${sel?'sel':''}" ${selectable?`data-pack="${p.code}" role="radio" aria-checked="${!!sel}"`:''}>
+    ${p.best?'<span class="best">MAIS ESCOLHIDO</span>':''}
+    <div class="coins">${p.coins} moedas</div><div class="price">${eur(p.cents)}</div>
+    <div class="small muted">≈ ${videos} vídeos · ${per} por vídeo</div><div class="small tert">IVA incluído</div></${tag}>`;
+}
+function footerHTML(){
+  return `<footer><div class="links"><a href="#/">Termos</a><a href="#/">Privacidade</a><a href="#/">Livro de Reclamações Eletrónico</a><a href="#/precos" data-go="/">Preços</a></div>
+  <p>Todos os vídeos são gerados por inteligência artificial e identificados como tal. Preços em euros, IVA incluído.</p></footer>`;
+}
+
+/* ---------- gerar ---------- */
+function costNow(){return (S.opts.script?COST_SCRIPT:COST_BASE)+(S.opts.scenery?COST_SCENERY:0)}
+function generateView(){
+  const t=tpl(S.tplId);
+  const cost=costNow();
+  const ph=S.photo
+    ? `<img src="${S.photo}" alt="A sua foto">`
+    : `<div><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--v300)" stroke-width="2"><path d="M12 16V4m0 0l-4 4m4-4l4 4M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3"/></svg><p style="margin-top:8px;font-weight:600">Adicionar a sua foto</p><p class="small tert">Toque ou arraste · JPEG ou PNG até 10 MB</p></div>`;
+  return `
+  <div class="gen">
+    <div><div class="stage" style="background:${grad(t)}" role="img" aria-label="Pré-visualização da trend ${esc(t.title)}"><span class="ai" style="top:14px;right:14px">Gerado por IA</span><div class="big">${esc(t.title)}</div></div></div>
+    <div class="steps">
+      <div><button class="btn ghost" data-go="/">← Todas as trends</button><h1 style="font-size:clamp(28px,3.5vw,44px);font-weight:700;margin-top:4px">${esc(t.title)}</h1><p class="muted">${t.dur} segundos · só precisa de uma foto</p></div>
+      <div class="box"><h3><b>1</b>A sua foto</h3>
+        <label class="drop" id="drop" tabindex="0" for="file">${ph}</label>
+        <input type="file" id="file" accept="image/jpeg,image/png" hidden>
+        ${S.photoErr?`<p class="err" role="alert">${esc(S.photoErr)}</p>`:''}
+        <p class="small tert mt">Rosto de frente, boa luz, só uma pessoa. Removemos a localização da foto.</p></div>
+      <div class="box"><h3><b>2</b>Opções <span class="small tert" style="font-weight:400">(opcional)</span></h3>
+        <details class="opt" ${S.opts.scenery?'open':''} style="margin:0;background:none;border:0;padding:0"><summary>Mudar o cenário <span class="small tert" style="margin-left:8px">+${COST_SCENERY} moedas</span></summary>
+          <label class="check" style="margin:0 0 8px"><input type="checkbox" id="o-scenery" ${S.opts.scenery?'checked':''}> Descrever outro cenário</label>
+          ${S.opts.scenery?'<input class="field" maxlength="500" placeholder="Ex.: praia ao pôr do sol" aria-label="Cenário">':''}</details>
+        <details class="opt" ${S.opts.script?'open':''} style="margin:0;background:none;border:0;padding:0"><summary>Adicionar roteiro <span class="small tert" style="margin-left:8px">total ${COST_SCRIPT} moedas</span></summary>
+          <label class="check" style="margin:0 0 8px"><input type="checkbox" id="o-script" ${S.opts.script?'checked':''}> Quero que diga um texto</label>
+          ${S.opts.script?'<textarea class="field" maxlength="2000" rows="3" placeholder="O que deve dizer" aria-label="Roteiro"></textarea>':''}</details></div>
+      <div class="cta-bar">
+        <div class="row"><span>${S.user?`O seu saldo: <b>${S.balance} moedas</b>`:'Sem conta ainda'}</span><span>Custo: <b>${cost} moedas</b></span></div>
+        ${genButton(cost)}
+        <p class="trust">Se falhar, não paga. Devolvemos as moedas.</p>
+      </div>
+    </div>
+  </div>${footerHTML()}`;
+}
+function genButton(cost){
+  if(!S.photo)return `<button class="btn cta block" disabled>Adicione a sua foto</button>`;
+  if(S.user&&S.consent&&S.balance<cost)return `<button class="btn cta block" id="gen">Faltam ${cost-S.balance} moedas · comprar</button>`;
+  return `<button class="btn cta block" id="gen">Gerar vídeo · ${cost} moedas</button>`;
+}
+
+/* ---------- biblioteca ---------- */
+function jobState(j){
+  if(j.status==='done'&&j.expiresAt<=Date.now())return 'expired';
+  return j.status;
+}
+function libraryView(){
+  const list=S.jobs.slice().sort((a,b)=>b.createdAt-a.createdAt);
+  const f=S.vfilter;
+  const shown=list.filter(j=>{const s=jobState(j);return f==='todos'||(f==='prontos'&&s==='done')||(f==='gerar'&&s==='generating')||(f==='falhou'&&s==='failed')});
+  const filters=[['todos','Todos'],['prontos','Prontos'],['gerar','A gerar'],['falhou','Falhou']];
+  const body=!list.length
+    ? `<div class="empty"><h3>Ainda não tem vídeos</h3><p class="muted">Escolha uma trend, envie uma foto e o vídeo aparece aqui.</p><button class="btn cta mt" data-go="/">Escolher uma trend</button></div>`
+    : shown.length?`<div class="grid">${shown.map(jobCard).join('')}</div>`:`<div class="empty"><h3>Nada neste filtro</h3></div>`;
+  return `<div class="libhead"><div><h1 style="font-size:clamp(28px,3.5vw,44px);font-weight:700">Meus vídeos</h1><p class="muted">Pode sair desta página: avisamos por email quando um vídeo estiver pronto.</p></div></div>
+  <div class="chips" role="tablist">${filters.map(([k,l])=>`<button class="chip ${f===k?'on':''}" data-vf="${k}" role="tab" aria-selected="${f===k}">${l}</button>`).join('')}</div>${body}${footerHTML()}`;
+}
+const STEPS=['A enviar','Na fila','A gerar','A finalizar'];
+function jobCard(j){
+  const t=tpl(j.tplId),s=jobState(j);
+  const daysLeft=Math.ceil((j.expiresAt-Date.now())/DAY);
+  let state='',thumbCls='',tag='';
+  if(s==='generating'){
+    thumbCls='blur';
+    state=`<span class="badge gen">${STEPS[Math.min(j.step,3)]}…</span><div class="prog" aria-hidden="true">${STEPS.map((_,i)=>`<i class="${i<j.step?'on':i===j.step?'cur':''}"></i>`).join('')}</div><span class="small tert">Pode sair desta página. Avisamos por email.</span>`;
+  }else if(s==='done'){
+    tag='<span class="ai">Gerado por IA</span>';
+    const warn=daysLeft<=7;
+    state=`${warn?`<span class="badge warn">Expira em ${daysLeft} ${daysLeft===1?'dia':'dias'} · baixar agora</span>`:'<span class="badge ok">Pronto</span>'}<span class="small tert">Disponível até ${fmtDate(j.expiresAt)}</span>
+      <div style="display:flex;gap:8px"><button class="btn cta sm" style="flex:1" data-play="${j.id}">Ver</button><button class="btn sec sm" data-dl="${j.id}">Baixar</button></div>`;
+  }else if(s==='expired'){
+    thumbCls='expired';
+    state=`<span class="badge exp">Vídeo expirado</span><span class="small tert">Passaram ${RETENTION_DAYS} dias.</span><button class="btn sec sm" data-redo="${j.tplId}">Refazer · ${j.cost} moedas</button>`;
+  }else{
+    thumbCls='expired';
+    state=`<span class="badge fail">Não deu certo</span><span class="small">Devolvemos ${j.cost} moedas.</span><button class="btn cta sm" data-retry="${j.id}">Tentar de novo</button>`;
+  }
+  return `<article class="card"><div class="thumb ${thumbCls}" style="background:${grad(t)}" role="img" aria-label="${esc(t.title)}">${tag}<div class="big">${esc(t.title)}</div></div><div class="state">${state}</div></article>`;
+}
+
+/* ---------- folhas ---------- */
+let lastFocus=null;
+function openSheet(html,onclose){
+  lastFocus=document.activeElement;
+  const root=$('#sheet-root');
+  root.innerHTML=`<div class="backdrop" id="bd"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sh-t" id="sh">${html}</div></div>`;
+  root.dataset.onclose='1';root._onclose=onclose||null;
+  $('#bd').addEventListener('mousedown',e=>{if(e.target.id==='bd')closeSheet()});
+  const first=root.querySelector('input,button.cta,button');first&&first.focus();
+  bindSheet();
+}
+function closeSheet(){
+  const root=$('#sheet-root');const cb=root._onclose;root.innerHTML='';root._onclose=null;
+  if(lastFocus)lastFocus.focus&&lastFocus.focus();
+  if(cb)cb();
+}
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&$('#sheet-root').innerHTML)closeSheet();
+  if(e.key==='Tab'&&$('#sheet-root').innerHTML){
+    const f=[...$('#sh').querySelectorAll('button:not([disabled]),input,textarea,a')];
+    if(!f.length)return;const a=f[0],z=f[f.length-1];
+    if(e.shiftKey&&document.activeElement===a){e.preventDefault();z.focus()}
+    else if(!e.shiftKey&&document.activeElement===z){e.preventDefault();a.focus()}
+  }
+});
+function head(title){return `<div class="hd"><h2 id="sh-t" style="font-size:22px">${title}</h2><button class="x" data-close aria-label="Fechar">×</button></div>`}
+function toast(msg){
+  const el=document.createElement('div');el.className='toast';el.setAttribute('role','status');el.textContent=msg;
+  $('#toast-root').appendChild(el);setTimeout(()=>el.remove(),3600);
+}
+
+/* --- login --- */
+function loginSheet(then){
+  openSheet(`${head('Criar conta')}
+    <p class="muted small">Precisamos de uma conta para guardar os seus vídeos e moedas. Enviamos um email para confirmar.</p>
+    <label class="lbl" for="em">Email</label><input class="field" id="em" type="email" inputmode="email" autocomplete="email" placeholder="o.seu@email.pt">
+    <label class="lbl" for="pw">Palavra-passe (mín. 12 caracteres)</label><input class="field" id="pw" type="password" autocomplete="new-password">
+    <p class="err" id="lerr" role="alert"></p>
+    <button class="btn cta block mt" id="lgo">Criar conta e continuar</button>
+    <p class="small tert center mt">Já tem conta? Entre com os mesmos dados. (Protótipo: sem verificação real.)</p>`);
+  $('#lgo').onclick=()=>{
+    const em=$('#em').value.trim(),pw=$('#pw').value;
+    if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)){$('#lerr').textContent='Email inválido.';return}
+    if(pw.length<12){$('#lerr').textContent='A palavra-passe precisa de pelo menos 12 caracteres.';return}
+    S.user={email:em};closeSheet();toast('Conta criada. Confirme o email quando puder.');updateChrome(route());then&&then();
+  };
+}
+/* --- consentimento --- */
+function consentSheet(then){
+  openSheet(`${head('Antes do primeiro vídeo')}
+    <ul class="small muted" style="padding-left:18px;display:grid;gap:8px">
+      <li>A foto é minha, ou tenho autorização expressa da pessoa retratada.</li>
+      <li>A pessoa retratada tem 18 anos ou mais.</li>
+      <li>Não vou criar conteúdo para enganar, difamar, burlar, ou de natureza sexual, violenta ou ilegal.</li>
+      <li>O vídeo é gerado por inteligência artificial e será identificado como tal.</li>
+      <li>A foto é enviada a um fornecedor de IA, possivelmente fora do Espaço Económico Europeu, só para gerar o meu vídeo. Os vídeos ficam na biblioteca ${RETENTION_DAYS} dias.</li>
+      <li>Posso retirar o consentimento e pedir o apagamento dos meus dados quando quiser.</li></ul>
+    <label class="check"><input type="checkbox" id="cc"> Li e aceito</label>
+    <button class="btn cta block" id="cgo" disabled>Continuar</button>
+    <p class="small tert center mt">Versão v2 do consentimento · texto sujeito a revisão jurídica</p>`);
+  $('#cc').onchange=e=>{$('#cgo').disabled=!e.target.checked};
+  $('#cgo').onclick=()=>{S.consent=true;closeSheet();then&&then()};
+}
+/* --- compra --- */
+let buy={pack:'PRO',method:'mbway',waiver:false,phase:'form',need:0,then:null};
+function buySheet(need,then){
+  buy={pack:'PRO',method:'mbway',waiver:false,phase:'form',need,then};
+  renderBuy();
+}
+function renderBuy(){
+  const p=PACKS.find(x=>x.code===buy.pack);
+  let html='';
+  if(buy.phase==='form'){
+    const title=buy.need>0?`Faltam ${buy.need} moedas`:'Comprar moedas';
+    const ms=[['mbway','MB WAY'],['card','Cartão'],['mb','Multibanco']];
+    let pay='';
+    if(buy.method==='mbway')pay=`<label class="lbl" for="ph">Telemóvel MB WAY</label><div style="display:flex;gap:8px"><span class="field" style="width:72px;display:grid;place-items:center">+351</span><input class="field" id="ph" inputmode="numeric" maxlength="9" placeholder="912 345 678" autocomplete="tel-national"></div><p class="small tert mt">Vai receber um pedido na app MB WAY. Aprove em até 4 minutos.</p>`;
+    if(buy.method==='card')pay=`<p class="small muted">Abre a página segura do Stripe para introduzir o cartão. Não guardamos os dados do cartão.</p>`;
+    if(buy.method==='mb')pay=`<p class="small muted">Geramos uma referência Multibanco válida por 7 dias. As moedas chegam quando o pagamento for confirmado.</p>`;
+    html=`${head(title)}
+      <div class="packs compact" style="grid-template-columns:1fr;margin-top:8px" role="radiogroup" aria-label="Pacotes">${PACKS.map(x=>packCard(x,true,x.code===buy.pack)).join('')}</div>
+      <div class="tabs" role="tablist" aria-label="Método de pagamento">${ms.map(([k,l])=>`<button data-m="${k}" class="${buy.method===k?'on':''}" role="tab" aria-selected="${buy.method===k}">${l}</button>`).join('')}</div>
+      ${pay}<p class="err" id="perr" role="alert"></p>
+      <label class="check"><input type="checkbox" id="wv" ${buy.waiver?'checked':''}> <span>Quero as moedas já e aceito perder o direito de livre resolução de 14 dias. Receberei a confirmação por email.</span></label>
+      <button class="btn cta block" id="pay" ${buy.waiver?'':'disabled'}>Pagar ${eur(p.cents)}</button>
+      <p class="small tert center mt">IVA incluído · 1 vídeo = ${COST_BASE} moedas · as moedas não expiram</p>`;
+  }else if(buy.phase==='mbway'){
+    html=`${head('Aprove no telemóvel')}<div class="center"><div class="spin" aria-hidden="true"></div><p>Enviámos o pedido para a app <b>MB WAY</b>.</p><p class="small muted">Tem até 4 minutos para aprovar.</p></div>`;
+  }else if(buy.phase==='card'){
+    html=`${head('A abrir o Stripe')}<div class="center"><div class="spin" aria-hidden="true"></div><p>A redirecionar para o pagamento seguro…</p></div>`;
+  }else if(buy.phase==='mb'){
+    html=`${head('Pague no Multibanco')}
+      <div class="ref"><span class="muted">Entidade</span><b>21 234</b><span class="muted">Referência</span><b>987 654 321</b><span class="muted">Valor</span><b>${eur(p.cents)}</b></div>
+      <p class="small muted">Pague no multibanco ou no homebanking até 7 dias. As <b>${p.coins} moedas</b> ficam disponíveis quando o pagamento for confirmado.</p>
+      <button class="btn sec block mt" id="sim-mb">Simular pagamento recebido</button><button class="btn ghost block" data-close>Fechar e esperar</button>`;
+  }else{
+    html=`${head('Pagamento confirmado')}<div class="center"><p style="font-size:44px">✓</p><h3 class="mt">+${p.coins} moedas</h3><p class="muted small">Enviámos a confirmação por email.</p>
+      ${buy.then?`<button class="btn cta block mt" id="after">Continuar</button>`:`<button class="btn cta block mt" data-close>Fechar</button>`}</div>`;
+  }
+  const root=$('#sheet-root');
+  if(root.querySelector('#sh'))root.querySelector('#sh').innerHTML=html;
+  else openSheet(html,()=>{});
+  bindSheet();
+}
+function credit(code){
+  const p=PACKS.find(x=>x.code===code);
+  S.balance+=p.coins;buy.phase='ok';buy.pack=code;updateChrome(route());renderBuy();
+}
+function bindSheet(){
+  document.querySelectorAll('[data-close]').forEach(b=>b.onclick=closeSheet);
+  document.querySelectorAll('[data-pack]').forEach(b=>b.onclick=()=>{buy.pack=b.dataset.pack;renderBuy()});
+  document.querySelectorAll('.tabs [data-m]').forEach(b=>b.onclick=()=>{buy.method=b.dataset.m;renderBuy()});
+  const wv=$('#wv');if(wv)wv.onchange=e=>{buy.waiver=e.target.checked;$('#pay').disabled=!buy.waiver};
+  const pay=$('#pay');
+  if(pay)pay.onclick=()=>{
+    if(!buy.waiver)return;
+    if(buy.method==='mbway'){
+      const ph=$('#ph').value.replace(/\s/g,'');
+      if(!/^9\d{8}$/.test(ph)){$('#perr').textContent='Introduza um telemóvel português com 9 dígitos.';return}
+      buy.phase='mbway';renderBuy();setTimeout(()=>{if(buy.phase==='mbway')credit(buy.pack)},2800);
+    }else if(buy.method==='card'){
+      buy.phase='card';renderBuy();setTimeout(()=>{if(buy.phase==='card')credit(buy.pack)},2000);
+    }else{
+      buy.phase='mb';S.pendingCoins=PACKS.find(x=>x.code===buy.pack).coins;updateChrome(route());renderBuy();
+    }
+  };
+  const sim=$('#sim-mb');if(sim)sim.onclick=()=>{S.pendingCoins=0;credit(buy.pack)};
+  const after=$('#after');if(after)after.onclick=()=>{const t=buy.then;closeSheet();t&&t()};
+}
+/* --- leitor --- */
+function playSheet(id){
+  const j=S.jobs.find(x=>x.id===id),t=tpl(j.tplId);
+  openSheet(`${head(esc(t.title))}
+    <div class="player" style="background:${grad(t)}"><span class="ai" style="top:12px;right:12px">Gerado por IA</span><div class="big" style="position:absolute;left:16px;right:16px;bottom:20px;font-size:28px;font-weight:800;line-height:1.05">${esc(t.title)}</div></div>
+    <p class="small tert center mt">Exemplo de leitor. Disponível até ${fmtDate(j.expiresAt)}.</p>
+    <div style="display:flex;gap:8px;margin-top:12px"><button class="btn cta" style="flex:1" data-dl="${j.id}">Baixar</button><button class="btn sec" style="flex:1" id="share">Partilhar</button></div>`);
+  const sh=$('#share');if(sh)sh.onclick=()=>toast('Partilha disponível na versão real.');
+  document.querySelectorAll('#sheet-root [data-dl]').forEach(b=>b.onclick=()=>toast('Download disponível na versão real.'));
+}
+
+/* ---------- geração simulada ---------- */
+function startJob(tplId,cost){
+  S.balance-=cost;
+  const j={id:'j'+Math.random().toString(36).slice(2,8),tplId,cost,status:'generating',step:0,createdAt:Date.now(),expiresAt:0};
+  S.jobs.push(j);updateChrome(route());toast(`Vídeo a gerar · ${cost} moedas`);go('/videos');
+  const tick=()=>{
+    if(j.status!=='generating')return;
+    j.step++;
+    if(j.step>=4){
+      if(S.fail){j.status='failed';S.balance+=cost;toast(`Não deu certo. Devolvemos ${cost} moedas.`)}
+      else{j.status='done';j.expiresAt=Date.now()+RETENTION_DAYS*DAY;toast('O seu vídeo está pronto.')}
+    }else timers.push(setTimeout(tick,1700));
+    updateChrome(route());if(route()==='/videos')render();
+  };
+  timers.push(setTimeout(tick,1500));
+}
+function attemptGenerate(){
+  const cost=costNow();
+  if(!S.user)return loginSheet(attemptGenerate);
+  if(!S.consent)return consentSheet(attemptGenerate);
+  if(S.balance<cost)return buySheet(cost-S.balance,()=>{toast('Tudo pronto. Toque em gerar.');render()});
+  startJob(S.tplId,cost);
+}
+
+/* ---------- ligações ---------- */
+function bind(){
+  document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
+  document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>{S.filter=b.dataset.filter;render()});
+  document.querySelectorAll('[data-vf]').forEach(b=>b.onclick=()=>{S.vfilter=b.dataset.vf;render()});
+  document.querySelectorAll('[data-play]').forEach(b=>b.onclick=()=>playSheet(b.dataset.play));
+  document.querySelectorAll('[data-dl]').forEach(b=>b.onclick=()=>toast('Download disponível na versão real.'));
+  document.querySelectorAll('[data-redo]').forEach(b=>b.onclick=()=>go('/t/'+b.dataset.redo));
+  document.querySelectorAll('[data-retry]').forEach(b=>b.onclick=()=>{const j=S.jobs.find(x=>x.id===b.dataset.retry);S.opts={scenery:false,script:false};go('/t/'+j.tplId)});
+  const file=$('#file');
+  if(file){
+    file.onchange=()=>takeFile(file.files[0]);
+    const drop=$('#drop');
+    drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();file.click()}};
+    ['dragover','dragenter'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over')}));
+    ['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over')}));
+    drop.addEventListener('drop',e=>takeFile(e.dataTransfer.files[0]));
+  }
+  const g=$('#gen');if(g)g.onclick=attemptGenerate;
+  const os=$('#o-scenery');if(os)os.onchange=e=>{S.opts.scenery=e.target.checked;render()};
+  const op=$('#o-script');if(op)op.onchange=e=>{S.opts.script=e.target.checked;render()};
+}
+function takeFile(f){
+  S.photoErr='';
+  if(!f)return;
+  if(!['image/jpeg','image/png'].includes(f.type)){S.photoErr='Formato não aceite. Use JPEG ou PNG (fotos HEIC/WebP: exporte como JPEG).';S.photo=null;return render()}
+  if(f.size>10*1024*1024){S.photoErr='A foto tem mais de 10 MB. Use uma mais pequena.';S.photo=null;return render()}
+  const r=new FileReader();r.onload=()=>{S.photo=r.result;render()};r.readAsDataURL(f);
+}
+$('#balance').onclick=()=>{if(!S.user)return loginSheet(()=>buySheet(0,null));buySheet(0,null)};
+$('#login-btn').onclick=()=>{if(S.user){S.user=null;S.consent=false;toast('Sessão terminada.');render()}else loginSheet()};
+document.querySelectorAll('.tabbar [data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
+document.querySelectorAll('nav.top [data-go]').forEach(b=>b.onclick=()=>go(b.dataset.go));
+
+/* ---------- cookies ---------- */
+function renderCookie(){
+  const r=$('#cookie-root');
+  if(!S.cookie){r.innerHTML='';return}
+  r.innerHTML=`<div class="cookie" role="region" aria-label="Cookies"><span>Usamos cookies essenciais. Os de medição só com a sua escolha.</span><span class="btns"><button class="btn sec sm" id="ck-no">Recusar</button><button class="btn sec sm" id="ck-yes">Aceitar</button></span></div>`;
+  $('#ck-no').onclick=$('#ck-yes').onclick=()=>{S.cookie=false;renderCookie()};
+}
+
+/* ---------- demo ---------- */
+$('#demo-toggle').onclick=()=>$('#demo').classList.toggle('open');
+$('#d-coins').onclick=()=>{S.balance+=60;updateChrome(route());toast('+60 moedas (demo)')};
+$('#d-fail').onchange=e=>{S.fail=e.target.checked;toast(S.fail?'A próxima geração vai falhar e estornar.':'Gerações normais.')};
+$('#d-reset').onclick=()=>{timers.forEach(clearTimeout);timers=[];const c=S.cookie;S=fresh();S.loading=false;S.cookie=c;$('#d-fail').checked=false;go('/');render()};
+$('#d-seed').onclick=()=>{
+  const n=Date.now();
+  S.jobs.push(
+    {id:'s1',tplId:'danca-viral',cost:30,status:'done',step:4,createdAt:n-2*DAY,expiresAt:n+88*DAY},
+    {id:'s2',tplId:'lobby-hotel',cost:30,status:'done',step:4,createdAt:n-85*DAY,expiresAt:n+5*DAY},
+    {id:'s3',tplId:'fado',cost:30,status:'done',step:4,createdAt:n-95*DAY,expiresAt:n-5*DAY},
+    {id:'s4',tplId:'noite-de-gala',cost:40,status:'failed',step:4,createdAt:n-1*DAY,expiresAt:0},
+    {id:'s5',tplId:'arraial',cost:30,status:'generating',step:2,createdAt:n-60000,expiresAt:0});
+  if(!S.user){S.user={email:'demo@exemplo.pt'};S.consent=true}
+  go('/videos');render();toast('Vídeos de exemplo carregados.');
+};
+
+/* ---------- arranque ---------- */
+render();
+setTimeout(()=>{S.loading=false;if(route()==='/')render()},900);
+</script>
+</body>
+</html>

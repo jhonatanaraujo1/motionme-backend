@@ -1,0 +1,70 @@
+package com.motionme.config
+
+import org.springframework.boot.context.properties.ConfigurationProperties
+
+@ConfigurationProperties(prefix = "app")
+data class AppProperties(
+    val videoProvider: String,
+    val publicUrl: String,
+    val email: Email,
+    val jwt: Jwt,
+    val cors: Cors,
+    val stripe: Stripe,
+    val storage: Storage,
+    val upload: Upload,
+    val media: Media,
+    val consent: Consent,
+    val pricing: Pricing,
+    val worker: Worker,
+    val library: Library = Library(),
+    val fal: Fal = Fal(),
+    /** Segredo partilhado com o BFF (Vercel) para assinar o IP do cliente. Vazio = confia so no remoteAddr. >= 32 chars. */
+    val bffSharedSecret: String = "",
+) {
+    data class Email(val provider: String, val resendApiKey: String, val from: String)
+    data class Jwt(val secret: String, val ttlMinutes: Long, val refreshIdleDays: Long, val refreshMaxDays: Long)
+    data class Cors(val allowedOrigins: List<String>)
+    data class Stripe(val secretKey: String, val webhookSecret: String, val successUrl: String, val cancelUrl: String)
+    data class Storage(
+        val endpoint: String?,
+        val region: String,
+        val bucket: String,
+        val accessKey: String,
+        val secretKey: String,
+        val pathStyle: Boolean,
+        val autoCreateBucket: Boolean = false,
+        /** Endereco do storage visto de FORA (browser/provedor), para links assinados. So dev local com Docker (endpoint interno != publico). */
+        val publicEndpoint: String? = null,
+    )
+    /** retentionDays: fotos e videos de referencia enviados sao apagados do storage depois disto (minimizacao RGPD). */
+    data class Upload(val maxPhotoBytes: Long, val maxVideoBytes: Long, val retentionDays: Long = 30, val maxPerDay: Int = 30, val maxStored: Int = 200)
+    /** Adapter fal.ai (so usado com VIDEO_PROVIDER=fal). apiKey vem de FAL_KEY, nunca do codigo. */
+    data class Fal(
+        val apiKey: String = "",
+        val model: String = "fal-ai/kling-video/v2.6/pro/motion-control",
+        /** Qualidade "Normal": Kling Std, 720p. */
+        val standardModel: String = "fal-ai/kling-video/v2.6/standard/motion-control",
+        /** Troca de pessoa no video do trend (modo "No video do trend"). */
+        val swapModel: String = "fal-ai/pixverse/swap",
+        val maxSubmitsPerHour: Int = 10,
+    )
+    data class Media(val ffmpegPath: String, val ffmpegRequired: Boolean, val timeoutSeconds: Long)
+    data class Consent(val currentVersion: String)
+    /** Margem sobre a receita LIQUIDA (sem IVA e sem taxa do gateway) vs custo do provedor. Valores em cêntimos de EUR. */
+    data class Pricing(
+        val minMargin: Double,
+        val vatRate: Double = 0.23,
+        val gatewayFeePct: Double = 0.029,
+        val gatewayFeeFixedCents: Int = 25,
+        val maxVideoSeconds: Int = 10,
+    )
+    data class Worker(val pollIntervalMs: Long, val pendingTimeoutSeconds: Long, val processingTimeoutSeconds: Long = 1800)
+    /** Quantos dias o video pronto fica na biblioteca (ADR-017). Limite 1..365 validado no uso. */
+    data class Library(
+        val retentionDays: Long = 90,
+        /** Hosts (e sub-dominios) de onde aceitamos copiar o resultado. Anti-SSRF: o URL vem do provedor. */
+        val archiveHosts: List<String> = listOf("fal.media", "fal.run"),
+        val maxResultBytes: Long = 150L * 1024 * 1024,
+        val maxArchiveAttempts: Int = 8,
+    )
+}

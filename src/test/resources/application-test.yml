@@ -1,0 +1,36 @@
+app:
+  video-provider: simulated
+  public-url: http://localhost:3000
+  email:
+    provider: log
+    resend-api-key: ''
+    from: MotionMe <no-reply@test.local>
+  jwt:
+    secret: test-only-jwt-secret-with-at-least-32-bytes-0123456789
+    ttl-minutes: 5
+    refresh-idle-days: 7
+    refresh-max-days: 30
+  cors:
+    allowed-origins: http://localhost:3000
+  stripe:
+    secret-key: sk_test_not_a_real_key
+    webhook-secret: whsec_test_only
+    success-url: http://localhost:3000/ok
+    cancel-url: http://localhost:3000/cancel
+  storage:
+    endpoint: http://localhost:1
+    region: us-east-1
+    bucket: test
+    access-key: test-access
+    secret-key: test-secret-key
+    path-style: true
+  media:
+    ffmpeg-path: ffmpeg
+    ffmpeg-required: false
+    timeout-seconds: 60
+  worker:
+    poll-interval-ms: 3600000
+spring:
+  datasource:
+    hikari:
+      maximum-pool-size: 20

@@ -1,0 +1,181 @@
+package com.motionme.service
+
+import com.motionme.config.AppProperties
+import com.motionme.domain.AssetKind
+import com.motionme.domain.JobStatus
+import com.motionme.domain.JobType
+import com.motionme.domain.LedgerKind
+import com.motionme.exception.BadRequestException
+import com.motionme.exception.NotFoundException
+import com.motionme.provider.ProviderRequest
+import com.motionme.provider.VideoProvider
+import com.motionme.storage.ObjectStorage
+import org.slf4j.LoggerFactory
+import org.springframework.jdbc.core.simple.JdbcClient
+import org.springframework.stereotype.Service
+import org.springframework.transaction.support.TransactionTemplate
+import java.sql.ResultSet
+import java.time.Duration
+import java.time.Instant
+import java.util.UUID
+
+data class CreateJob(
+    val type: JobType,
+    val photoAssetId: UUID,
+    val referenceVideoAssetId: UUID?,
+    val templateId: UUID?,
+    val sceneryPrompt: String?,
+    val script: String?,
+)
+
+data class JobView(
+    val id: UUID,
+    val type: JobType,
+    val status: JobStatus,
+    val photoAssetId: UUID,
+    val templateId: UUID?,
+    val coinsCharged: Int,
+    val resultUrl: String?,
+    val failureReason: String?,
+    val createdAt: Instant,
+    /** Quando o video sai da biblioteca (ADR-017). Null enquanto nao ficou pronto. */
+    val expiresAt: Instant?,
+    /** true quando o prazo passou: o link nao e mais devolvido. */
+    val expired: Boolean,
+)
+
+@Service
+class GenerationService(
+    private val jdbc: JdbcClient,
+    private val tx: TransactionTemplate,
+    private val ledger: LedgerService,
+    private val pricing: PricingService,
+    private val consent: ConsentService,
+    private val storage: ObjectStorage,
+    private val provider: VideoProvider,
+    private val templates: TemplateService,
+    private val guard: AccountGuard,
+    private val props: AppProperties,
+) {
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    fun create(userId: UUID, req: CreateJob): JobView {
+        guard.requireNotBlocked(userId)
+        consent.requireAccepted(userId)
+
+        val script = req.script?.trim()?.takeIf { it.isNotEmpty() }
+        val scenery = req.sceneryPrompt?.trim()?.takeIf { it.isNotEmpty() }
+        when (req.type) {
+            JobType.MOTION_TRANSFER_SCRIPT -> if (script == null) throw BadRequestException("script is required for ${req.type}")
+            JobType.MOTION_TRANSFER, JobType.MOTION_TRANSFER_STD -> if (script != null) throw BadRequestException("script is only allowed for MOTION_TRANSFER_SCRIPT")
+            JobType.PERSON_SWAP -> {
+                if (script != null) throw BadRequestException("script is not allowed for PERSON_SWAP")
+                // A troca mantem o cenario do video original: pedir outro cenario seria cobrar algo que nao se aplica.
+                if (scenery != null) throw BadRequestException("scenery is not allowed for PERSON_SWAP")
+            }
+        }
+        // Exatamente UMA fonte de movimento: template do catalogo (fluxo principal) OU video proprio do usuario.
+        if ((req.templateId == null) == (req.referenceVideoAssetId == null)) {
+            throw BadRequestException("Provide exactly one of templateId or referenceVideoAssetId")
+        }
+        val photoKey = assetKey(userId, req.photoAssetId, AssetKind.PHOTO)
+        if (req.type == JobType.PERSON_SWAP && req.templateId != null && !templates.supportsSwap(req.templateId)) {
+            throw BadRequestException("This trend does not support swapping the person", "SWAP_NOT_SUPPORTED")
+        }
+        val videoKey = if (req.templateId != null) templates.requireActive(req.templateId).referenceStorageKey
+        else assetKey(userId, req.referenceVideoAssetId!!, AssetKind.REFERENCE_VIDEO)
+        val quote = pricing.quote(req.type, scenery != null)
+
+        // Debito + job na MESMA transacao: nunca existe job sem cobranca nem cobranca sem job.
+        val jobId = UUID.randomUUID()
+        tx.executeWithoutResult {
+            ledger.debit(userId, quote.totalCoins.toLong(), "job:$jobId:debit", "JOB", jobId.toString())
+            jdbc.sql(
+                """INSERT INTO generation_jobs
+                   (id, user_id, job_type, photo_asset_id, reference_video_asset_id, template_id, scenery_prompt, script, coins_charged)
+                   VALUES (:id, :u, :t, :p, :v, :tpl, :s, :sc, :c)""",
+            ).param("id", jobId).param("u", userId).param("t", req.type.name).param("p", req.photoAssetId)
+                .param("v", req.referenceVideoAssetId).param("tpl", req.templateId).param("s", scenery).param("sc", script)
+                .param("c", quote.totalCoins).update()
+        }
+
+        // Chamada externa FORA da transacao. Falhou => estorna. Crash aqui => JobWorker estorna por timeout.
+        try {
+            val ttl = Duration.ofHours(1)
+            val providerJobId = provider.submit(
+                ProviderRequest(jobId, req.type, storage.presignGet(photoKey, ttl), storage.presignGet(videoKey, ttl), scenery, script),
+            )
+            jdbc.sql(
+                "UPDATE generation_jobs SET status = 'PROCESSING', provider = :p, provider_job_id = :pj, updated_at = now() WHERE id = :id AND status = 'PENDING'",
+            ).param("p", provider.name).param("pj", providerJobId).param("id", jobId).update()
+        } catch (e: Exception) {
+            log.error("Provider submit failed for job {}: {}", jobId, e.message)
+            failAndRefund(jobId, "Provider rejected or was unavailable")
+        }
+        return get(userId, jobId)
+    }
+
+    fun get(userId: UUID, jobId: UUID): JobView =
+        jdbc.sql("SELECT * FROM generation_jobs WHERE id = :id AND user_id = :u").param("id", jobId).param("u", userId)
+            .query { rs, _ -> view(rs) }.optional().orElseThrow { NotFoundException("Job not found") }
+
+    fun list(userId: UUID, limit: Int): List<JobView> =
+        jdbc.sql("SELECT * FROM generation_jobs WHERE user_id = :u AND purged_at IS NULL AND (expires_at IS NULL OR expires_at > now()) ORDER BY created_at DESC LIMIT :l")
+            .param("u", userId).param("l", limit.coerceIn(1, 100)).query { rs, _ -> view(rs) }.list()
+
+    /** Marca FAILED e devolve as moedas. Idempotente (lock da linha + chave de ledger fixa). */
+    fun failAndRefund(jobId: UUID, reason: String) {
+        tx.executeWithoutResult {
+            val row = jdbc.sql("SELECT user_id, status, coins_charged FROM generation_jobs WHERE id = :id FOR UPDATE")
+                .param("id", jobId)
+                .query { rs, _ -> Triple(rs.getObject(1, UUID::class.java), rs.getString(2), rs.getInt(3)) }
+                .optional().orElse(null) ?: return@executeWithoutResult
+            if (row.second == "FAILED" || row.second == "SUCCEEDED") return@executeWithoutResult
+            jdbc.sql("UPDATE generation_jobs SET status = 'FAILED', failure_reason = :r, updated_at = now() WHERE id = :id")
+                .param("r", reason.take(300)).param("id", jobId).update()
+            ledger.credit(row.first, LedgerKind.REFUND, row.third.toLong(), "job:$jobId:refund", "JOB", jobId.toString())
+        }
+    }
+
+    fun markSucceeded(jobId: UUID, resultUrl: String) {
+        // O link vem do provedor e e exibido ao usuario: so https (nunca javascript:, data:, http:) e tamanho sano.
+        if (!resultUrl.startsWith("https://") || resultUrl.length > 1000 || resultUrl.any { it.isWhitespace() || it.isISOControl() }) {
+            log.error("Provider returned an invalid result URL for job {}", jobId)
+            failAndRefund(jobId, "Provider returned an invalid result")
+            return
+        }
+        jdbc.sql(
+            "UPDATE generation_jobs SET status = 'SUCCEEDED', result_url = :r, updated_at = now(), " +
+                "expires_at = now() + make_interval(days => :d) WHERE id = :id AND status IN ('PENDING','PROCESSING')",
+        ).param("r", resultUrl.take(1000)).param("d", props.library.retentionDays.coerceIn(1, 365).toInt()).param("id", jobId).update()
+    }
+
+    private fun assetKey(userId: UUID, assetId: UUID, kind: AssetKind): String =
+        jdbc.sql("SELECT storage_key FROM assets WHERE id = :id AND user_id = :u AND kind = :k AND purged_at IS NULL")
+            .param("id", assetId).param("u", userId).param("k", kind.name)
+            .query { rs, _ -> rs.getString(1) }.optional()
+            .orElseThrow { NotFoundException("Asset $assetId ($kind) not found") }
+
+    private fun view(rs: ResultSet): JobView {
+        val expiresAt = rs.getTimestamp("expires_at")?.toInstant()
+        val expired = rs.getTimestamp("purged_at") != null || (expiresAt != null && !expiresAt.isAfter(Instant.now()))
+        return buildView(rs, expiresAt, expired)
+    }
+
+    private fun buildView(rs: ResultSet, expiresAt: Instant?, expired: Boolean) = JobView(
+        id = rs.getObject("id", UUID::class.java),
+        type = JobType.valueOf(rs.getString("job_type")),
+        status = JobStatus.valueOf(rs.getString("status")),
+        photoAssetId = rs.getObject("photo_asset_id", UUID::class.java),
+        templateId = rs.getObject("template_id", UUID::class.java),
+        coinsCharged = rs.getInt("coins_charged"),
+        resultUrl = if (expired) null else rs.getString("result_key")?.let { key ->
+            // Copia nossa: link assinado de curta duracao (o ecra renova ao recarregar). Falha ao assinar cai no link original.
+            runCatching { storage.presignGet(key, Duration.ofHours(2)) }.getOrNull()
+        } ?: if (expired) null else rs.getString("result_url"),
+        failureReason = rs.getString("failure_reason"),
+        createdAt = rs.getTimestamp("created_at").toInstant(),
+        expiresAt = expiresAt,
+        expired = expired,
+    )
+}

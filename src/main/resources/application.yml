@@ -48,6 +48,7 @@ app:
     swap-model: ${FAL_SWAP_MODEL:fal-ai/pixverse/swap}
     max-submits-per-hour: ${FAL_MAX_SUBMITS_PER_HOUR:10}
   public-url: ${APP_PUBLIC_URL}
+  brand-name: ${APP_BRAND_NAME:MotionMe}
   email:
     provider: ${EMAIL_PROVIDER}
     resend-api-key: ${RESEND_API_KEY:}

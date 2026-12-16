@@ -33,6 +33,7 @@ class ExportService(
     private val jdbc: JdbcClient,
     private val storage: ObjectStorage,
     private val exporter: VideoExporter,
+    private val props: com.motionme.config.AppProperties,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -94,11 +95,12 @@ class ExportService(
         if (row[0] == null || expired) return ExportView(false, null, null, emptyList())
         val ttl = Duration.ofHours(2)
         val tag = jobId.toString().take(8)
+        val brand = props.brandSlug
         return ExportView(
             ready = true,
-            masterUrl = storage.presignGet(ExportKeys.master(userId, jobId), ttl, "motionme-$tag-9x16-1080.mp4"),
-            feedUrl = storage.presignGet(ExportKeys.feed(userId, jobId), ttl, "motionme-$tag-feed-4x5.mp4"),
-            coverUrls = (1..(row[1] as Int)).map { storage.presignGet(ExportKeys.cover(userId, jobId, it), ttl, "motionme-$tag-capa-$it.jpg") },
+            masterUrl = storage.presignGet(ExportKeys.master(userId, jobId), ttl, "$brand-$tag-9x16-1080.mp4"),
+            feedUrl = storage.presignGet(ExportKeys.feed(userId, jobId), ttl, "$brand-$tag-feed-4x5.mp4"),
+            coverUrls = (1..(row[1] as Int)).map { storage.presignGet(ExportKeys.cover(userId, jobId, it), ttl, "$brand-$tag-capa-$it.jpg") },
         )
     }
 }

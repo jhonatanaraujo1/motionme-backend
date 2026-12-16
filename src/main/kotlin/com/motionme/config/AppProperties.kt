@@ -20,7 +20,12 @@ data class AppProperties(
     val fal: Fal = Fal(),
     /** Segredo partilhado com o BFF (Vercel) para assinar o IP do cliente. Vazio = confia so no remoteAddr. >= 32 chars. */
     val bffSharedSecret: String = "",
+    /** Nome comercial mostrado em emails e nomes de ficheiro (APP_BRAND_NAME). Mudar a marca = mudar so esta variavel. */
+    val brandName: String = "MotionMe",
 ) {
+    /** Versao do nome segura para nomes de ficheiro: minusculas, so a-z0-9. */
+    val brandSlug: String get() = brandName.lowercase().filter { it in 'a'..'z' || it in '0'..'9' }.ifEmpty { "video" }
+
     data class Email(val provider: String, val resendApiKey: String, val from: String)
     data class Jwt(val secret: String, val ttlMinutes: Long, val refreshIdleDays: Long, val refreshMaxDays: Long)
     data class Cors(val allowedOrigins: List<String>)

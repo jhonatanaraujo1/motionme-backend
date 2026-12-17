@@ -51,7 +51,7 @@ class SecurityConfig(private val props: AppProperties) {
                 it.requestMatchers("/api/v1/auth/**", "/api/v1/webhooks/stripe", "/actuator/health", "/actuator/health/**")
                     .permitAll()
                     // Catalogo e precos: leitura publica, sem dados de utilizador (o custo tem de ser visivel antes da conta).
-                    .requestMatchers(HttpMethod.GET, "/api/v1/templates", "/api/v1/coin-packages", "/api/v1/pricing").permitAll()
+                    .requestMatchers(HttpMethod.GET, "/api/v1/templates", "/api/v1/coin-packages", "/api/v1/pricing", "/api/v1/public/share/*").permitAll()
                     .anyRequest().authenticated()
             }
             .exceptionHandling { it.authenticationEntryPoint(HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)) }

@@ -50,6 +50,11 @@ data class CreateGenerationRequest(
     @field:Size(max = 2000) val script: String?,
 )
 
+data class CreatePreviewRequest(
+    @field:NotNull val photoAssetId: UUID?,
+    @field:NotNull val templateId: UUID?,
+)
+
 data class WalletResponse(val balance: Long)
 
 data class VerifyEmailRequest(@field:NotBlank @field:Size(max = 100) val token: String?)
@@ -78,6 +83,8 @@ data class UpdateProfileRequest(
     @field:Size(max = 12) val nif: String?,
     val marketingOptIn: Boolean? = null,
 )
+
+data class NotificationsRequest(val notifyReady: Boolean? = null)
 
 data class ChangePasswordRequest(
     @field:NotBlank @field:Size(max = 72) val currentPassword: String?,

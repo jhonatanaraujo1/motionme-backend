@@ -26,6 +26,13 @@ class GenerationFlowTest : IntegrationTestBase() {
     @Autowired lateinit var worker: JobWorker
     @Autowired lateinit var provider: FakeVideoProvider
 
+    // O provedor falso e um singleton partilhado com o scheduler real: nao deixar Succeeded/Failed para os outros testes.
+    @org.junit.jupiter.api.AfterEach
+    fun restore() {
+        provider.failSubmit = false
+        provider.status = ProviderStatus.Processing
+    }
+
     @BeforeEach
     fun reset() {
         provider.failSubmit = false
@@ -179,5 +186,7 @@ class GenerationFlowTest : IntegrationTestBase() {
         val secondRound = jdbc.sql("SELECT count(*) FROM generation_jobs WHERE id = ANY(:ids) AND last_polled_at IS NOT NULL")
             .param("ids", ids.toTypedArray()).query { rs, _ -> rs.getInt(1) }.single()
         assertEquals(130, secondRound) // os 30 restantes entram logo a seguir: ninguem fica de fora
+        // limpeza: 130 jobs PROCESSING a mais poluiriam o scheduler real dos outros testes
+        ownerJdbc.sql("DELETE FROM generation_jobs WHERE id = ANY(:ids)").param("ids", ids.toTypedArray()).update()
     }
 }

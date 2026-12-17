@@ -45,6 +45,10 @@ class AccountService(
             )
         }.optional().orElseThrow { NotFoundException("User not found") }
 
+    fun setNotifyReady(userId: UUID, on: Boolean) {
+        jdbc.sql("UPDATE users SET notify_ready = :v WHERE id = :id AND deleted_at IS NULL").param("v", on).param("id", userId).update()
+    }
+
     @Transactional
     fun update(userId: UUID, fullName: String, phone: String?, nif: String?, marketing: Boolean): ProfileResponse {
         val name = PtValidators.fullName(fullName)

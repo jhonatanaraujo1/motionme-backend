@@ -101,6 +101,9 @@ abstract class IntegrationTestBase {
             registry.add("spring.datasource.url", postgres::getJdbcUrl)
             registry.add("spring.datasource.username") { RUNTIME_USER }
             registry.add("spring.datasource.password") { RUNTIME_PASSWORD }
+            registry.add("app.ops.alert-email") { "ops@test.local" }
+            registry.add("app.preview.enabled") { "true" }
+            registry.add("app.preview.daily-cap-cents") { "80" }
         }
     }
 }

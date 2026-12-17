@@ -56,6 +56,7 @@ class GenerationService(
     private val templates: TemplateService,
     private val guard: AccountGuard,
     private val props: AppProperties,
+    private val rateLimits: com.motionme.security.RateLimitStore,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -115,6 +116,59 @@ class GenerationService(
         return get(userId, jobId)
     }
 
+    /**
+     * Previa gratis (conversao): 1 por utilizador, so em trends com troca de pessoa (modelo mais barato), sem tocar no ledger.
+     * O prejuizo maximo e o teto diario global (app.preview.daily-cap-cents), medido e reservado sob lock: nao depende de
+     * quantas contas sejam criadas. Desligada por defeito (app.preview.enabled): gastar dinheiro e decisao humana.
+     * Mensagens genericas de proposito: nao revelam qual regra de abuso disparou.
+     */
+    fun createPreview(userId: UUID, clientIp: String, photoAssetId: UUID, templateId: UUID): JobView {
+        val unavailable = BadRequestException("Free preview is not available right now", "PREVIEW_NOT_AVAILABLE")
+        if (!props.preview.enabled) throw unavailable
+        guard.requireNotBlocked(userId)
+        consent.requireAccepted(userId)
+        val email = jdbc.sql("SELECT email FROM users WHERE id = :id AND deleted_at IS NULL").param("id", userId)
+            .query { rs, _ -> rs.getString(1) }.optional().orElseThrow { NotFoundException("User not found") }
+        if (DisposableEmails.isDisposable(email)) throw unavailable
+        if (!templates.supportsSwap(templateId)) throw unavailable
+        if (rateLimits.hit("preview:ip:$clientIp", 86_400) > props.preview.maxPerIpPerDay) throw unavailable
+
+        val photoKey = assetKey(userId, photoAssetId, AssetKind.PHOTO)
+        val videoKey = templates.requireActive(templateId).referenceStorageKey
+        val cost = jdbc.sql("SELECT est_provider_cost_cents FROM job_prices WHERE job_type = 'PERSON_SWAP'")
+            .query { rs, _ -> rs.getLong(1) }.optional().orElseThrow { unavailable }
+
+        val jobId = UUID.randomUUID()
+        tx.executeWithoutResult {
+            // Serializa a reserva do orcamento entre replicas: dois pedidos simultaneos nunca ultrapassam o teto.
+            jdbc.sql("SELECT pg_advisory_xact_lock(hashtext('preview_budget'))").query().listOfRows()
+            val spent = jdbc.sql(
+                "SELECT coalesce(sum(p.est_provider_cost_cents), 0) FROM generation_jobs j JOIN job_prices p ON p.job_type = j.job_type " +
+                    "WHERE j.is_preview AND j.status <> 'FAILED' AND j.created_at >= date_trunc('day', now())",
+            ).query { rs, _ -> rs.getLong(1) }.single()
+            if (spent + cost > props.preview.dailyCapCents) throw BadRequestException("Free previews are over for today, try tomorrow", "PREVIEW_CAP_REACHED")
+            val claimed = jdbc.sql("UPDATE users SET preview_used_at = now() WHERE id = :id AND preview_used_at IS NULL")
+                .param("id", userId).update()
+            if (claimed == 0) throw BadRequestException("You already used your free preview", "PREVIEW_ALREADY_USED")
+            jdbc.sql(
+                """INSERT INTO generation_jobs (id, user_id, job_type, photo_asset_id, template_id, coins_charged, is_preview)
+                   VALUES (:id, :u, 'PERSON_SWAP', :p, :tpl, 0, true)""",
+            ).param("id", jobId).param("u", userId).param("p", photoAssetId).param("tpl", templateId).update()
+        }
+        try {
+            val ttl = Duration.ofHours(1)
+            val providerJobId = provider.submit(
+                ProviderRequest(jobId, JobType.PERSON_SWAP, storage.presignGet(photoKey, ttl), storage.presignGet(videoKey, ttl), null, null),
+            )
+            jdbc.sql("UPDATE generation_jobs SET status = 'PROCESSING', provider = :p, provider_job_id = :pj, updated_at = now() WHERE id = :id AND status = 'PENDING'")
+                .param("p", provider.name).param("pj", providerJobId).param("id", jobId).update()
+        } catch (e: Exception) {
+            log.error("Provider submit failed for preview job {}: {}", jobId, e.message)
+            failAndRefund(jobId, "Provider rejected or was unavailable")
+        }
+        return get(userId, jobId)
+    }
+
     fun get(userId: UUID, jobId: UUID): JobView =
         jdbc.sql("SELECT * FROM generation_jobs WHERE id = :id AND user_id = :u").param("id", jobId).param("u", userId)
             .query { rs, _ -> view(rs) }.optional().orElseThrow { NotFoundException("Job not found") }
@@ -133,7 +187,9 @@ class GenerationService(
             if (row.second == "FAILED" || row.second == "SUCCEEDED") return@executeWithoutResult
             jdbc.sql("UPDATE generation_jobs SET status = 'FAILED', failure_reason = :r, updated_at = now() WHERE id = :id")
                 .param("r", reason.take(300)).param("id", jobId).update()
-            ledger.credit(row.first, LedgerKind.REFUND, row.third.toLong(), "job:$jobId:refund", "JOB", jobId.toString())
+            if (row.third > 0) ledger.credit(row.first, LedgerKind.REFUND, row.third.toLong(), "job:$jobId:refund", "JOB", jobId.toString())
+            // Previa gratis que falhou do nosso lado (ou do provedor): devolve o direito, sem ledger (nunca houve cobranca).
+            else jdbc.sql("UPDATE users SET preview_used_at = NULL WHERE id = :u").param("u", row.first).update()
         }
     }
 

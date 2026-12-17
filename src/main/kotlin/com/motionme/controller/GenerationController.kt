@@ -1,6 +1,7 @@
 package com.motionme.controller
 
 import com.motionme.dto.CreateGenerationRequest
+import com.motionme.dto.CreatePreviewRequest
 import com.motionme.service.CreateJob
 import com.motionme.service.ExportService
 import com.motionme.service.ExportView
@@ -29,6 +30,7 @@ class GenerationController(
     private val generation: GenerationService,
     private val pricing: PricingService,
     private val exports: ExportService,
+    private val clientIp: com.motionme.security.ClientIp,
 ) {
     /** Nao expõe custo do provedor, so o preco em moedas. */
     @GetMapping("/pricing")
@@ -41,6 +43,12 @@ class GenerationController(
             userId,
             CreateJob(req.type!!, req.photoAssetId!!, req.referenceVideoAssetId, req.templateId, req.sceneryPrompt, req.script),
         )
+
+    /** Previa gratis (1 por conta, teto diario global). Desligada por defeito; ver app.preview. */
+    @PostMapping("/generations/preview")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    fun preview(@AuthenticationPrincipal userId: UUID, @Valid @RequestBody req: CreatePreviewRequest, http: jakarta.servlet.http.HttpServletRequest): JobView =
+        generation.createPreview(userId, clientIp.of(http), req.photoAssetId!!, req.templateId!!)
 
     @GetMapping("/generations")
     fun list(@AuthenticationPrincipal userId: UUID, @RequestParam(defaultValue = "20") limit: Int): List<JobView> =

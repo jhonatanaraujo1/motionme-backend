@@ -16,6 +16,8 @@ data class AppProperties(
     val consent: Consent,
     val pricing: Pricing,
     val worker: Worker,
+    val ops: Ops = Ops(),
+    val preview: Preview = Preview(),
     val library: Library = Library(),
     val fal: Fal = Fal(),
     /** Segredo partilhado com o BFF (Vercel) para assinar o IP do cliente. Vazio = confia so no remoteAddr. >= 32 chars. */
@@ -62,6 +64,19 @@ data class AppProperties(
         val gatewayFeePct: Double = 0.029,
         val gatewayFeeFixedCents: Int = 25,
         val maxVideoSeconds: Int = 10,
+    )
+    data class Preview(
+        /** Desligada por defeito: a previa gratis gasta dinheiro no provedor, ligar e decisao humana. */
+        val enabled: Boolean = false,
+        /** Teto diario global do custo estimado das previas (centimos). */
+        val dailyCapCents: Long = 500,
+        val maxPerIpPerDay: Int = 2,
+    )
+    data class Ops(
+        /** Destino dos alertas operacionais. Vazio = so log. */
+        val alertEmail: String = "",
+        /** Alerta quando o custo estimado no provedor, hoje, passa este valor (centimos). */
+        val dailySpendAlertCents: Long = 3000,
     )
     data class Worker(val pollIntervalMs: Long, val pendingTimeoutSeconds: Long, val processingTimeoutSeconds: Long = 1800)
     /** Quantos dias o video pronto fica na biblioteca (ADR-017). Limite 1..365 validado no uso. */

@@ -14,7 +14,7 @@ data class IntegrityViolation(val check: String, val detail: String)
  * Somente leitura. Nunca corrige nada sozinho: dinheiro so muda por acto humano ou pelo webhook do Stripe.
  */
 @Service
-class LedgerIntegrityService(private val jdbc: JdbcClient) {
+class LedgerIntegrityService(private val jdbc: JdbcClient, private val alerts: OpsAlerts) {
     private val log = LoggerFactory.getLogger(javaClass)
 
     private val checks: List<Pair<String, String>> = listOf(
@@ -43,7 +43,7 @@ class LedgerIntegrityService(private val jdbc: JdbcClient) {
         // Abaixo: nao e fraude, e dinheiro/cliente a precisar de um humano.
         "failed_job_not_refunded" to
             """SELECT j.id::text FROM generation_jobs j
-               WHERE j.status = 'FAILED' AND COALESCE(j.failure_reason, '') <> 'account_deleted'
+               WHERE j.status = 'FAILED' AND NOT j.is_preview AND COALESCE(j.failure_reason, '') <> 'account_deleted'
                  AND j.updated_at < now() - interval '30 minutes'
                  AND NOT EXISTS (SELECT 1 FROM ledger_entries l WHERE l.idempotency_key = 'job:' || j.id || ':refund')""",
         // Stripe/Visa penalizam taxas de disputa acima de ~0,9-1%: alerta cedo (0,5% dos pagamentos dos ultimos 30 dias).
@@ -69,6 +69,7 @@ class LedgerIntegrityService(private val jdbc: JdbcClient) {
             if (found.isEmpty()) log.info("event=ledger_audit_ok") else
                 found.groupBy { it.check }.forEach { (check, items) ->
                     log.error("event=ledger_audit_violation check={} count={} ids={} - REVISAO HUMANA NECESSARIA", check, items.size, items.take(10).map { it.detail })
+                    alerts.raise("ledger_$check", "Violacao do ledger: $check (${items.size})", "A auditoria do ledger encontrou ${items.size} caso(s) em $check. NAO e normal: revise de imediato (ids nos logs).", 720)
                 }
         } catch (e: Exception) {
             log.error("event=ledger_audit_failed", e)

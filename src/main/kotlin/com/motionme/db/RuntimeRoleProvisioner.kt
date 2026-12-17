@@ -36,6 +36,7 @@ class RuntimeRoleProvisioner(private val env: Environment) : Callback {
             "email_verification_tokens" to "SELECT, INSERT, UPDATE",
             "password_reset_codes" to "SELECT, INSERT, UPDATE, DELETE",
             "refresh_tokens" to "SELECT, INSERT, UPDATE, DELETE",
+            "ops_alerts" to "SELECT, INSERT, UPDATE",
             "rate_limits" to "SELECT, INSERT, UPDATE, DELETE",
         )
         private val NAME = Regex("^[a-z_][a-z0-9_]{2,40}$")

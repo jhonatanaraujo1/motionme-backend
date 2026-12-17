@@ -71,6 +71,20 @@ As moedas não expiram. Os vídeos gerados ficam na sua biblioteca durante 90 di
 Dúvidas: responda a este email. Também pode recorrer ao Livro de Reclamações Eletrónico: https://www.livroreclamacoes.pt"""
         }
 
+    /** Mensagem de servico (nao e marketing): o pedido do utilizador ficou pronto. Sem imagem, sem anexo, so o link. */
+    fun sendVideoReady(to: String) = async(to, "O seu vídeo está pronto - ${props.brandName}") {
+        """Olá!
+
+O vídeo que pediu no ${props.brandName} está pronto:
+${props.publicUrl.trimEnd('/')}/videos
+
+Fica na sua biblioteca durante 90 dias. Descarregue-o antes de expirar.
+Não quer receber este aviso? Desative-o em Conta > Notificações."""
+    }
+
+    /** Alerta interno para o fundador. Sem dados pessoais. */
+    fun sendOpsAlert(to: String, subject: String, text: String) = async(to, subject) { text }
+
     private fun async(to: String, subject: String, body: () -> String) {
         val text = body()
         Thread.ofVirtual().name("email-send").start {

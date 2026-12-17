@@ -23,6 +23,7 @@ class JobWorker(
     private val props: AppProperties,
     private val archiver: ResultArchiver,
     private val exports: ExportService,
+    private val notifier: ReadyNotifier,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -33,6 +34,7 @@ class JobWorker(
         pollProcessing()
         expireStalePending()
         expireStaleProcessing()
+        notifier.notifyReady()
     }
 
     @Scheduled(fixedDelayString = "\${app.worker.poll-interval-ms}", initialDelayString = "\${app.worker.poll-interval-ms}")

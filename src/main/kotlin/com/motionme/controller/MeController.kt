@@ -2,6 +2,7 @@ package com.motionme.controller
 
 import com.motionme.dto.ChangePasswordRequest
 import com.motionme.dto.DeleteAccountRequest
+import com.motionme.dto.NotificationsRequest
 import com.motionme.dto.ProfileResponse
 import com.motionme.dto.UpdateProfileRequest
 import com.motionme.service.AccountService
@@ -28,6 +29,11 @@ class MeController(private val account: AccountService) {
     @PutMapping
     fun update(@AuthenticationPrincipal userId: UUID, @Valid @RequestBody req: UpdateProfileRequest): ProfileResponse =
         account.update(userId, req.fullName!!, req.phone, req.nif, req.marketingOptIn == true)
+
+    @PutMapping("/notifications")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    fun notifications(@AuthenticationPrincipal userId: UUID, @Valid @RequestBody req: NotificationsRequest) =
+        account.setNotifyReady(userId, req.notifyReady ?: true)
 
     @PostMapping("/password")
     @ResponseStatus(HttpStatus.NO_CONTENT)

@@ -98,6 +98,13 @@ app:
     gateway-fee-pct: 0.029
     gateway-fee-fixed-cents: 25
     max-video-seconds: 10
+  preview:
+    enabled: ${PREVIEW_ENABLED:false}
+    daily-cap-cents: ${PREVIEW_DAILY_CAP_CENTS:500}
+    max-per-ip-per-day: ${PREVIEW_MAX_PER_IP:2}
+  ops:
+    alert-email: ${ALERT_EMAIL:}
+    daily-spend-alert-cents: ${ALERT_DAILY_SPEND_CENTS:3000}
   worker:
     poll-interval-ms: 5000
     pending-timeout-seconds: 300

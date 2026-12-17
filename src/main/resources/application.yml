@@ -7,12 +7,17 @@ spring:
     username: ${DB_APP_USER}
     password: ${DB_APP_PASSWORD}
     hikari:
-      maximum-pool-size: 10
+      maximum-pool-size: 15
   # Migracoes: role DONA do schema (DDL). Nunca usada pelo pool da aplicacao.
   flyway:
     url: ${DB_URL}
     user: ${DB_USER}
     password: ${DB_PASSWORD}
+  task:
+    scheduling:
+      # Antes: 1 fio para todas as tarefas agendadas (worker, auditoria, limpezas) - uma lenta travava as outras.
+      pool:
+        size: 6
   servlet:
     multipart:
       max-file-size: 55MB

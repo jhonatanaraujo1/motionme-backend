@@ -26,18 +26,37 @@ class JobWorker(
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
+    // Tres ciclos independentes (cada um nunca se sobrepoe a si proprio): um export ffmpeg lento ou um download preso
+    // nao pode atrasar a deteccao de videos prontos nem os estornos por timeout. Requer scheduling.pool.size > 1.
     @Scheduled(fixedDelayString = "\${app.worker.poll-interval-ms}", initialDelayString = "\${app.worker.poll-interval-ms}")
+    fun pollTick() = guarded("poll") {
+        pollProcessing()
+        expireStalePending()
+        expireStaleProcessing()
+    }
+
+    @Scheduled(fixedDelayString = "\${app.worker.poll-interval-ms}", initialDelayString = "\${app.worker.poll-interval-ms}")
+    fun archiveTick() = guarded("archive") { archiver.archivePending() }
+
+    @Scheduled(fixedDelayString = "\${app.worker.poll-interval-ms}", initialDelayString = "\${app.worker.poll-interval-ms}")
+    fun exportTick() = guarded("export") { exports.exportPending() }
+
+    @Scheduled(fixedDelay = 60_000, initialDelay = 30_000)
+    fun housekeepingTick() = guarded("housekeeping") {
+        purgeExpiredResults()
+        purgeOldUploads()
+    }
+
+    /** Tudo de uma vez, em serie (usado por testes e por quem precise de forcar um ciclo completo). */
     fun tick() {
+        pollTick(); archiveTick(); exportTick(); housekeepingTick()
+    }
+
+    private fun guarded(name: String, block: () -> Unit) {
         try {
-            pollProcessing()
-            archiver.archivePending()
-            exports.exportPending()
-            expireStalePending()
-            expireStaleProcessing()
-            purgeExpiredResults()
-            purgeOldUploads()
+            block()
         } catch (e: Exception) {
-            log.error("JobWorker tick failed", e)
+            log.error("JobWorker {} cycle failed", name, e)
         }
     }
 

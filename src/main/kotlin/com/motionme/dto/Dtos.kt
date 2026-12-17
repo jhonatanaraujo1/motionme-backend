@@ -101,4 +101,5 @@ data class ProfileResponse(
     val marketingOptIn: Boolean,
     val emailVerified: Boolean,
     val createdAt: java.time.Instant,
+    val notifyReady: Boolean = true,
 )

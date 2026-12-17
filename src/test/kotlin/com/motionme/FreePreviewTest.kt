@@ -144,4 +144,14 @@ class FreePreviewTest : IntegrationTestBase() {
         ownerJdbc.sql("UPDATE generation_jobs SET updated_at = now() - interval '2 hours' WHERE id = :id").param("id", failed.id).update()
         assertTrue(integrity.violations().none { it.check == "failed_job_not_refunded" && it.detail == failed.id.toString() })
     }
+
+    @Test
+    fun `status says available only to who can actually use the preview`() {
+        val (u, p) = readyUser()
+        assertTrue(generation.previewAvailable(u))
+        generation.createPreview(u, Ips.next(), p, swapTemplate())
+        assertTrue(!generation.previewAvailable(u), "depois de usada deixa de ser oferecida")
+        val (d, _) = readyUser("x@mailinator.com")
+        assertTrue(!generation.previewAvailable(d))
+    }
 }

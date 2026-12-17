@@ -169,6 +169,21 @@ class GenerationService(
         return get(userId, jobId)
     }
 
+    /** O ecra so oferece a previa a quem a pode usar agora (ligada, ainda nao usada, nao descartavel, dentro do teto). */
+    fun previewAvailable(userId: UUID): Boolean {
+        if (!props.preview.enabled) return false
+        val row = jdbc.sql("SELECT email, preview_used_at IS NULL FROM users WHERE id = :id AND deleted_at IS NULL AND blocked_at IS NULL")
+            .param("id", userId).query { rs, _ -> rs.getString(1) to rs.getBoolean(2) }.optional().orElse(null) ?: return false
+        if (!row.second || DisposableEmails.isDisposable(row.first)) return false
+        val cost = jdbc.sql("SELECT est_provider_cost_cents FROM job_prices WHERE job_type = 'PERSON_SWAP'")
+            .query { rs, _ -> rs.getLong(1) }.optional().orElse(null) ?: return false
+        val spent = jdbc.sql(
+            "SELECT coalesce(sum(p.est_provider_cost_cents), 0) FROM generation_jobs j JOIN job_prices p ON p.job_type = j.job_type " +
+                "WHERE j.is_preview AND j.status <> 'FAILED' AND j.created_at >= date_trunc('day', now())",
+        ).query { rs, _ -> rs.getLong(1) }.single()
+        return spent + cost <= props.preview.dailyCapCents
+    }
+
     fun get(userId: UUID, jobId: UUID): JobView =
         jdbc.sql("SELECT * FROM generation_jobs WHERE id = :id AND user_id = :u").param("id", jobId).param("u", userId)
             .query { rs, _ -> view(rs) }.optional().orElseThrow { NotFoundException("Job not found") }

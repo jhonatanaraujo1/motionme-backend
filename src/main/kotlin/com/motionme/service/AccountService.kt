@@ -36,12 +36,12 @@ class AccountService(
 
     fun profile(userId: UUID): ProfileResponse =
         jdbc.sql(
-            """SELECT email, full_name, phone, nif, marketing_opt_in_at IS NOT NULL, email_verified_at IS NOT NULL, created_at
+            """SELECT email, full_name, phone, nif, marketing_opt_in_at IS NOT NULL, email_verified_at IS NOT NULL, created_at, notify_ready
                FROM users WHERE id = :id AND deleted_at IS NULL""",
         ).param("id", userId).query { rs, _ ->
             ProfileResponse(
                 rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4)?.trim(),
-                rs.getBoolean(5), rs.getBoolean(6), rs.getTimestamp(7).toInstant(),
+                rs.getBoolean(5), rs.getBoolean(6), rs.getTimestamp(7).toInstant(), rs.getBoolean(8),
             )
         }.optional().orElseThrow { NotFoundException("User not found") }
 

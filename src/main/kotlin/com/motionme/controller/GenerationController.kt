@@ -50,6 +50,9 @@ class GenerationController(
     fun preview(@AuthenticationPrincipal userId: UUID, @Valid @RequestBody req: CreatePreviewRequest, http: jakarta.servlet.http.HttpServletRequest): JobView =
         generation.createPreview(userId, clientIp.of(http), req.photoAssetId!!, req.templateId!!)
 
+    @GetMapping("/generations/preview-status")
+    fun previewStatus(@AuthenticationPrincipal userId: UUID): Map<String, Boolean> = mapOf("available" to generation.previewAvailable(userId))
+
     @GetMapping("/generations")
     fun list(@AuthenticationPrincipal userId: UUID, @RequestParam(defaultValue = "20") limit: Int): List<JobView> =
         generation.list(userId, limit)

@@ -46,6 +46,12 @@ class LedgerIntegrityService(private val jdbc: JdbcClient) {
                WHERE j.status = 'FAILED' AND COALESCE(j.failure_reason, '') <> 'account_deleted'
                  AND j.updated_at < now() - interval '30 minutes'
                  AND NOT EXISTS (SELECT 1 FROM ledger_entries l WHERE l.idempotency_key = 'job:' || j.id || ':refund')""",
+        // Stripe/Visa penalizam taxas de disputa acima de ~0,9-1%: alerta cedo (0,5% dos pagamentos dos ultimos 30 dias).
+        "dispute_rate_above_half_percent_30d" to
+            """SELECT round(100.0 * count(*) FILTER (WHERE status = 'DISPUTED') / NULLIF(count(*), 0), 2)::text || '%' FROM payments
+               WHERE paid_at >= now() - interval '30 days' AND status IN ('PAID', 'REFUNDED', 'DISPUTED')
+               HAVING count(*) FILTER (WHERE status = 'DISPUTED') > 0
+                  AND count(*) FILTER (WHERE status = 'DISPUTED') * 200 > count(*)""",
         "payment_needs_human_review" to
             """SELECT id::text FROM payments WHERE status = 'MISMATCH' OR shortfall_coins > 0""",
     )

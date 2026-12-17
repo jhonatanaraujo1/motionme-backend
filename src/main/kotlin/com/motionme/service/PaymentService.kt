@@ -38,6 +38,7 @@ class PaymentService(
     private val props: AppProperties,
     private val email: EmailService,
     private val guard: AccountGuard,
+    private val evidence: DisputeEvidenceService,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -86,6 +87,13 @@ class PaymentService(
             // Metodos (cartao, MB WAY, Multibanco) vem do Dashboard do Stripe: ativar la. Multibanco e assincrono,
             // o credito so ocorre em checkout.session.async_payment_succeeded (ja tratado).
             .setLocale(SessionCreateParams.Locale.PT)
+            // 3D Secure sempre que o banco o suporte: se a disputa for por fraude, a responsabilidade passa para o banco emissor.
+            .setPaymentMethodOptions(
+                SessionCreateParams.PaymentMethodOptions.builder().setCard(
+                    SessionCreateParams.PaymentMethodOptions.Card.builder()
+                        .setRequestThreeDSecure(SessionCreateParams.PaymentMethodOptions.Card.RequestThreeDSecure.ANY).build(),
+                ).build(),
+            )
             .setSuccessUrl(props.stripe.successUrl)
             .setCancelUrl(props.stripe.cancelUrl)
             .setClientReferenceId(paymentId.toString())
@@ -200,6 +208,7 @@ class PaymentService(
         val taken = ledger.clawback(row[1] as UUID, coins.toLong(), "reversal:$paymentId", "PAYMENT", paymentId.toString())
         jdbc.sql("UPDATE payments SET clawback_coins = :t, shortfall_coins = :f WHERE id = :id")
             .param("t", taken.toInt()).param("f", (coins - taken).toInt()).param("id", paymentId).update()
+        if (newStatus == "DISPUTED") log.warn("event=dispute_evidence {} - CONTESTAR NO STRIPE (acto humano, prazo curto)", evidence.build(paymentId))
         if (taken < coins) guard.block(row[1] as UUID) // SEC-07: moedas ja gastas num pagamento revertido: bloqueia compras/geracoes ate revisao humana
         if (taken < coins) log.error("Payment {} {}: {} coins already spent - REVISAO HUMANA NECESSARIA", paymentId, newStatus, coins - taken)
         return ReverseResult.DONE

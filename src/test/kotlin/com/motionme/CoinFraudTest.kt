@@ -42,6 +42,7 @@ class CoinFraudTest : IntegrationTestBase() {
     @Autowired lateinit var generation: GenerationService
     @Autowired lateinit var consent: com.motionme.service.ConsentService
     @Autowired lateinit var integrity: LedgerIntegrityService
+    @Autowired lateinit var evidence: com.motionme.service.DisputeEvidenceService
     @Autowired lateinit var provider: FakeVideoProvider
 
     private val secret = "whsec_test_only"
@@ -447,6 +448,10 @@ class CoinFraudTest : IntegrationTestBase() {
         assertEquals(65, shortfall)
         assertTrue(blocked, "a chargeback with spent coins must block the account for human review")
         assertTrue(integrity.violations().any { it.check == "payment_needs_human_review" && it.detail == pay.toString() })
+        assertTrue(integrity.violations().any { it.check == "dispute_rate_above_half_percent_30d" }, "dispute rate alert expected")
+        val dossier = evidence.build(pay)
+        assertTrue(dossier.contains("payment=$pay") && dossier.contains("withdrawal_waiver_accepted_at=") && dossier.contains("jobs_after_purchase="), dossier)
+        assertFalse(dossier.contains("@test.local"), "the dossier must not carry the e-mail")
     }
 
     // ---------------------------------------------------- 6. API HTTP: nao ha porta para mexer no saldo

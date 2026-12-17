@@ -36,7 +36,7 @@ class LibraryRetentionTest : IntegrationTestBase() {
 
     private fun succeededJob(): Pair<UUID, UUID> {
         val u = newUser()
-        ledger.credit(u, LedgerKind.PURCHASE, 100, "buy-$u")
+        fund(u, 100.toLong())
         consent.accept(u, consent.currentVersion, "127.0.0.1")
         val photo = UUID.randomUUID()
         jdbc.sql(
@@ -91,7 +91,7 @@ class LibraryRetentionTest : IntegrationTestBase() {
     @Test
     fun `a failed job never gets an expiry`() {
         val u = newUser()
-        ledger.credit(u, LedgerKind.PURCHASE, 100, "buy-$u")
+        fund(u, 100.toLong())
         val expiry = jdbc.sql("SELECT count(*) FROM generation_jobs WHERE user_id = :u AND expires_at IS NOT NULL").param("u", u)
             .query { rs, _ -> rs.getInt(1) }.single()
         assertEquals(0, expiry)

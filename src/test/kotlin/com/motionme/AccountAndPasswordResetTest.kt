@@ -173,8 +173,7 @@ class UserIsolationTest : IntegrationTestBase() {
         val pkg = jdbc.sql("SELECT id FROM coin_packages LIMIT 1").query { rs, _ -> rs.getObject(1, UUID::class.java) }.single()
         val uidA = jdbc.sql("SELECT id FROM users WHERE id IN (SELECT user_id FROM wallets) ORDER BY created_at DESC OFFSET 1 LIMIT 1")
             .query { rs, _ -> rs.getObject(1, UUID::class.java) }.single()
-        jdbc.sql("INSERT INTO payments (user_id, package_id, coins, amount_cents, currency, status, paid_at) VALUES (:u, :p, 100, 499, 'eur', 'PAID', now())")
-            .param("u", uidA).param("p", pkg).update()
+        paidPayment(uidA)
 
         mvc.perform(get("/api/v1/payments").header("Authorization", "Bearer $a")).andExpect(status().isOk).andExpect(jsonPath("$.length()").value(1))
             .andExpect(jsonPath("$[0].currency").value("EUR")).andExpect(jsonPath("$[0].status").value("PAID"))

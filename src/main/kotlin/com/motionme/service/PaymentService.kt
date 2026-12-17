@@ -147,6 +147,11 @@ class PaymentService(
 
         // SEC-06: um evento reenviado NUNCA reabre um pagamento ja revertido (REFUNDED/DISPUTED) nem o volta a PAID.
         if (status == "PAID" || status == "REFUNDED" || status == "DISPUTED") return FulfillResult.ALREADY_PAID
+        // MISMATCH/FAILED sao estados terminais (o banco tambem os impede de voltar a PAID): so um humano os resolve.
+        if (status == "MISMATCH" || status == "FAILED") {
+            log.error("Payment {} arrived paid but is {} - REVISAO HUMANA NECESSARIA", paymentId, status)
+            return FulfillResult.MISMATCH
+        }
 
         if (knownSession != null && stripeSessionId != null && knownSession != stripeSessionId) {
             log.error("Payment {} MISMATCH: session {} does not match registered {}", paymentId, stripeSessionId, knownSession)
@@ -160,12 +165,13 @@ class PaymentService(
             return FulfillResult.MISMATCH
         }
 
-        ledger.credit(userId, LedgerKind.PURCHASE, coins.toLong(), "purchase:$paymentId", "PAYMENT", paymentId.toString())
+        // Ordem importa: o banco so aceita o credito PURCHASE se o pagamento ja estiver PAID (mesma transacao).
         jdbc.sql(
             """UPDATE payments SET status = 'PAID', paid_at = now(), stripe_session_id = COALESCE(stripe_session_id, :s),
                  stripe_payment_intent_id = COALESCE(stripe_payment_intent_id, :pi) WHERE id = :id""",
         )
             .param("s", stripeSessionId).param("pi", paymentIntentId).param("id", paymentId).update()
+        ledger.credit(userId, LedgerKind.PURCHASE, coins.toLong(), "purchase:$paymentId", "PAYMENT", paymentId.toString())
         sendPurchaseConfirmationAfterCommit(userId, paymentId, coins, amountCents, expectedCurrency)
         return FulfillResult.CREDITED
     }
@@ -189,9 +195,11 @@ class PaymentService(
         if (row[3] != "PAID") return ReverseResult.IGNORED // ja revertido (idempotente) ou nunca creditado
         val paymentId = row[0] as UUID
         val coins = row[2] as Int
+        // Ordem importa: o banco so aceita o ADJUSTMENT negativo se o pagamento ja estiver REFUNDED/DISPUTED.
+        jdbc.sql("UPDATE payments SET status = :s, reversed_at = now() WHERE id = :id").param("s", newStatus).param("id", paymentId).update()
         val taken = ledger.clawback(row[1] as UUID, coins.toLong(), "reversal:$paymentId", "PAYMENT", paymentId.toString())
-        jdbc.sql("UPDATE payments SET status = :s, reversed_at = now(), clawback_coins = :t, shortfall_coins = :f WHERE id = :id")
-            .param("s", newStatus).param("t", taken.toInt()).param("f", (coins - taken).toInt()).param("id", paymentId).update()
+        jdbc.sql("UPDATE payments SET clawback_coins = :t, shortfall_coins = :f WHERE id = :id")
+            .param("t", taken.toInt()).param("f", (coins - taken).toInt()).param("id", paymentId).update()
         if (taken < coins) guard.block(row[1] as UUID) // SEC-07: moedas ja gastas num pagamento revertido: bloqueia compras/geracoes ate revisao humana
         if (taken < coins) log.error("Payment {} {}: {} coins already spent - REVISAO HUMANA NECESSARIA", paymentId, newStatus, coins - taken)
         return ReverseResult.DONE

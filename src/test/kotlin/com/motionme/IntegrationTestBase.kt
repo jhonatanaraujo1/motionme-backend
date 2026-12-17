@@ -53,6 +53,25 @@ abstract class IntegrationTestBase {
     @Autowired protected lateinit var jdbc: JdbcClient
     @Autowired protected lateinit var mailbox: CapturingEmailSender
 
+    @Autowired protected lateinit var baseLedger: com.motionme.service.LedgerService
+
+    /** Pagamento legitimo ja confirmado (CREATED -> PAID), SEM creditar: o credito e o que cada teste exercita. */
+    protected fun paidPayment(user: UUID, coins: Int = 100, cents: Int = 499): UUID {
+        val id = UUID.randomUUID()
+        val pkg = jdbc.sql("SELECT id FROM coin_packages WHERE code = 'STARTER'").query { rs, _ -> rs.getObject(1, UUID::class.java) }.single()
+        jdbc.sql("INSERT INTO payments (id, user_id, package_id, coins, amount_cents, currency, withdrawal_waiver_at) VALUES (:id, :u, :p, :c, :a, 'eur', now())")
+            .param("id", id).param("u", user).param("p", pkg).param("c", coins).param("a", cents).update()
+        jdbc.sql("UPDATE payments SET status = 'PAID', paid_at = now() WHERE id = :id").param("id", id).update()
+        return id
+    }
+
+    /** Da moedas a um utilizador pelo unico caminho legitimo: pagamento PAID + credito PURCHASE com a chave canonica. */
+    protected fun fund(user: UUID, coins: Long): UUID {
+        val pay = paidPayment(user, coins.toInt())
+        baseLedger.credit(user, com.motionme.domain.LedgerKind.PURCHASE, coins, "purchase:$pay", "PAYMENT", pay.toString())
+        return pay
+    }
+
     protected fun newUser(): UUID {
         val id = UUID.randomUUID()
         jdbc.sql("INSERT INTO users (id, email, password_hash) VALUES (:id, :e, 'x')")

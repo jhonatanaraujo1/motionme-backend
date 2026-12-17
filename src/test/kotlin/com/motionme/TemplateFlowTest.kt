@@ -59,7 +59,7 @@ class TemplateFlowTest : IntegrationTestBase() {
 
     private fun readyUser(balance: Long = 100): Pair<UUID, UUID> {
         val u = newUser()
-        ledger.credit(u, LedgerKind.PURCHASE, balance, "buy-$u")
+        fund(u, balance.toLong())
         consent.accept(u, consent.currentVersion, "127.0.0.1")
         return u to photo(u)
     }

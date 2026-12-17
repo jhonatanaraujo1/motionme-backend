@@ -23,8 +23,10 @@ class LedgerServiceTest : IntegrationTestBase() {
     @Test
     fun `credit is idempotent - same key credits once`() {
         val u = newUser()
-        val first = ledger.credit(u, LedgerKind.PURCHASE, 100, "k-$u")
-        val second = ledger.credit(u, LedgerKind.PURCHASE, 100, "k-$u")
+        val pay = paidPayment(u, 100)
+        val key = "purchase:$pay"
+        val first = ledger.credit(u, LedgerKind.PURCHASE, 100, key, "PAYMENT", pay.toString())
+        val second = ledger.credit(u, LedgerKind.PURCHASE, 100, key, "PAYMENT", pay.toString())
         assertFalse(first.replayed)
         assertTrue(second.replayed)
         assertEquals(100, ledger.balance(u))
@@ -33,15 +35,16 @@ class LedgerServiceTest : IntegrationTestBase() {
     @Test
     fun `same key with different amount is rejected`() {
         val u = newUser()
-        ledger.credit(u, LedgerKind.PURCHASE, 100, "k-$u")
-        assertThrows<IdempotencyConflictException> { ledger.credit(u, LedgerKind.PURCHASE, 999, "k-$u") }
+        val pay = paidPayment(u, 100)
+        ledger.credit(u, LedgerKind.PURCHASE, 100, "purchase:$pay", "PAYMENT", pay.toString())
+        assertThrows<IdempotencyConflictException> { ledger.credit(u, LedgerKind.PURCHASE, 999, "purchase:$pay", "PAYMENT", pay.toString()) }
         assertEquals(100, ledger.balance(u))
     }
 
     @Test
     fun `debit beyond balance fails and leaves balance untouched`() {
         val u = newUser()
-        ledger.credit(u, LedgerKind.PURCHASE, 20, "buy-$u")
+        fund(u, 20.toLong())
         assertThrows<InsufficientCoinsException> { ledger.debit(u, 30, "spend-$u") }
         assertEquals(20, ledger.balance(u))
         assertEquals(1, ledger.history(u, 50).size)
@@ -50,7 +53,7 @@ class LedgerServiceTest : IntegrationTestBase() {
     @Test
     fun `concurrent debits never overspend`() {
         val u = newUser()
-        ledger.credit(u, LedgerKind.PURCHASE, 100, "buy-$u")
+        fund(u, 100.toLong())
         val pool = Executors.newFixedThreadPool(12)
         val start = CountDownLatch(1)
         val ok = AtomicInteger()
@@ -77,7 +80,7 @@ class LedgerServiceTest : IntegrationTestBase() {
     @Test
     fun `concurrent duplicate requests with the same key debit once`() {
         val u = newUser()
-        ledger.credit(u, LedgerKind.PURCHASE, 100, "buy-$u")
+        fund(u, 100.toLong())
         val pool = Executors.newFixedThreadPool(8)
         val start = CountDownLatch(1)
         repeat(8) {
@@ -92,7 +95,7 @@ class LedgerServiceTest : IntegrationTestBase() {
     @Test
     fun `runtime role cannot rewrite the ledger`() {
         val u = newUser()
-        ledger.credit(u, LedgerKind.PURCHASE, 10, "buy-$u")
+        fund(u, 10.toLong())
         assertThrows<DataAccessException> {
             jdbc.sql("UPDATE ledger_entries SET amount = 999 WHERE user_id = :u").param("u", u).update()
         }

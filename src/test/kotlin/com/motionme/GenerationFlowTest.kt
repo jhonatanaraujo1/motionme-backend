@@ -44,7 +44,7 @@ class GenerationFlowTest : IntegrationTestBase() {
 
     private fun ready(balance: Long, accepted: Boolean = true): Triple<UUID, UUID, UUID> {
         val u = newUser()
-        if (balance > 0) ledger.credit(u, LedgerKind.PURCHASE, balance, "buy-$u")
+        if (balance > 0) fund(u, balance)
         if (accepted) consent.accept(u, consent.currentVersion, "127.0.0.1")
         return Triple(u, asset(u, AssetKind.PHOTO), asset(u, AssetKind.REFERENCE_VIDEO))
     }

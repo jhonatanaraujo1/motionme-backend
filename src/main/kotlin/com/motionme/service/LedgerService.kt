@@ -32,9 +32,8 @@ class LedgerService(private val jdbc: JdbcClient) {
         refId: String? = null,
     ): LedgerResult {
         require(amount > 0) { "credit amount must be positive" }
-        require(kind == LedgerKind.PURCHASE || kind == LedgerKind.REFUND || kind == LedgerKind.ADJUSTMENT) {
-            "invalid credit kind $kind"
-        }
+        // ADJUSTMENT positivo nao existe na app: credito manual e acto humano (role dona), e o banco recusa-o ao runtime.
+        require(kind == LedgerKind.PURCHASE || kind == LedgerKind.REFUND) { "invalid credit kind $kind" }
         return apply(userId, kind, amount, idempotencyKey, refType, refId)
     }
 

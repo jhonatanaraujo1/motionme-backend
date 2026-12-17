@@ -68,17 +68,21 @@ class ResultArchiver(
     private val log = LoggerFactory.getLogger(javaClass)
 
     fun archivePending(limit: Int = 5): Int {
+        // Reserva atomica (lease de 10 min): duas replicas nunca descarregam o mesmo resultado em simultaneo.
         val rows = jdbc.sql(
-            """SELECT id, user_id, result_url FROM generation_jobs
-               WHERE status = 'SUCCEEDED' AND result_key IS NULL AND result_url IS NOT NULL AND purged_at IS NULL
-                 AND archive_attempts < :max ORDER BY updated_at LIMIT :n""",
+            """UPDATE generation_jobs SET claimed_at = now(), archive_attempts = archive_attempts + 1 WHERE id IN (
+                 SELECT id FROM generation_jobs
+                 WHERE status = 'SUCCEEDED' AND result_key IS NULL AND result_url IS NOT NULL AND purged_at IS NULL
+                   AND archive_attempts < :max AND (claimed_at IS NULL OR claimed_at < now() - interval '10 minutes')
+                 ORDER BY updated_at LIMIT :n FOR UPDATE SKIP LOCKED)
+               RETURNING id, user_id, result_url""",
         ).param("max", props.library.maxArchiveAttempts).param("n", limit)
             .query { rs, _ -> Triple(rs.getObject(1, UUID::class.java), rs.getObject(2, UUID::class.java), rs.getString(3)) }.list()
         var done = 0
         for ((jobId, userId, url) in rows) {
-            jdbc.sql("UPDATE generation_jobs SET archive_attempts = archive_attempts + 1 WHERE id = :id").param("id", jobId).update()
             try {
                 archive(jobId, userId, url)
+                jdbc.sql("UPDATE generation_jobs SET claimed_at = NULL WHERE id = :id").param("id", jobId).update()
                 done++
             } catch (e: Exception) {
                 log.warn("event=result_archive_failed job={} reason={}", jobId, e.message)

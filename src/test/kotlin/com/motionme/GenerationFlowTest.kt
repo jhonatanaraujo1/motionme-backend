@@ -157,4 +157,27 @@ class GenerationFlowTest : IntegrationTestBase() {
         }
         assertEquals(100, ledger.balance(u))
     }
+
+    @Test
+    fun `polling is fair, with more jobs than one batch every job is eventually polled`() {
+        val u = newUser()
+        val photo = asset(u, AssetKind.PHOTO)
+        val video = asset(u, AssetKind.REFERENCE_VIDEO)
+        val ids = (1..130).map {
+            UUID.randomUUID().also { id ->
+                jdbc.sql(
+                    """INSERT INTO generation_jobs (id, user_id, job_type, status, photo_asset_id, reference_video_asset_id, coins_charged, provider, provider_job_id)
+                       VALUES (:id, :u, 'MOTION_TRANSFER', 'PROCESSING', :p, :v, 65, :prov, 'x')""",
+                ).param("id", id).param("u", u).param("p", photo).param("v", video).param("prov", provider.name).update()
+            }
+        }
+        worker.pollProcessing()
+        val firstRound = jdbc.sql("SELECT count(*) FROM generation_jobs WHERE id = ANY(:ids) AND last_polled_at IS NOT NULL")
+            .param("ids", ids.toTypedArray()).query { rs, _ -> rs.getInt(1) }.single()
+        assertEquals(100, firstRound) // um lote
+        worker.pollProcessing()
+        val secondRound = jdbc.sql("SELECT count(*) FROM generation_jobs WHERE id = ANY(:ids) AND last_polled_at IS NOT NULL")
+            .param("ids", ids.toTypedArray()).query { rs, _ -> rs.getInt(1) }.single()
+        assertEquals(130, secondRound) // os 30 restantes entram logo a seguir: ninguem fica de fora
+    }
 }

@@ -120,7 +120,11 @@ class ResultArchiveTest : IntegrationTestBase() {
     fun `download failure keeps the original link and retries up to the limit`() {
         downloader.fail = true
         val (_, job) = succeededJob("https://v3.fal.media/files/y.mp4")
-        repeat(10) { archiver.archivePending(50) }
+        repeat(10) {
+            archiver.archivePending(50)
+            // a reserva (lease) protege contra repeticao imediata; simula o fim dos 10 min
+            jdbc.sql("UPDATE generation_jobs SET claimed_at = NULL WHERE id = :id").param("id", job).update()
+        }
         val attempts = jdbc.sql("SELECT archive_attempts FROM generation_jobs WHERE id = :id").param("id", job).query { rs, _ -> rs.getInt(1) }.single()
         assertEquals(8, attempts)
         assertNull(key(job))
@@ -163,5 +167,15 @@ class ResultArchiveTest : IntegrationTestBase() {
         worker.purgeExpiredResults()
         assertNull(storage.objects[k])
         assertNull(key(job))
+    }
+
+    @Test
+    fun `a claimed job is not archived twice in the lease window`() {
+        downloader.fail = true
+        val (_, job) = succeededJob("https://v3.fal.media/files/z.mp4")
+        archiver.archivePending(50)
+        archiver.archivePending(50) // segunda replica/ciclo dentro dos 10 min: nao pega o mesmo job
+        val attempts = jdbc.sql("SELECT archive_attempts FROM generation_jobs WHERE id = :id").param("id", job).query { rs, _ -> rs.getInt(1) }.single()
+        assertEquals(1, attempts)
     }
 }

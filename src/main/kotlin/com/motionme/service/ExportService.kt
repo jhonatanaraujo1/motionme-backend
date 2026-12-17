@@ -40,13 +40,15 @@ class ExportService(
     /** Gera os ficheiros de publicacao dos jobs ja arquivados. Falha de um job nao afeta os outros nem o video original. */
     fun exportPending(limit: Int = 1): Int {
         val rows = jdbc.sql(
-            """SELECT id, user_id, result_key FROM generation_jobs
-               WHERE status = 'SUCCEEDED' AND result_key IS NOT NULL AND export_ready_at IS NULL AND purged_at IS NULL
-                 AND export_attempts < 3 ORDER BY updated_at LIMIT :n""",
+            """UPDATE generation_jobs SET claimed_at = now(), export_attempts = export_attempts + 1 WHERE id IN (
+                 SELECT id FROM generation_jobs
+                 WHERE status = 'SUCCEEDED' AND result_key IS NOT NULL AND export_ready_at IS NULL AND purged_at IS NULL
+                   AND export_attempts < 3 AND (claimed_at IS NULL OR claimed_at < now() - interval '10 minutes')
+                 ORDER BY updated_at LIMIT :n FOR UPDATE SKIP LOCKED)
+               RETURNING id, user_id, result_key""",
         ).param("n", limit).query { rs, _ -> Triple(rs.getObject(1, UUID::class.java), rs.getObject(2, UUID::class.java), rs.getString(3)) }.list()
         var done = 0
         for ((job, user, key) in rows) {
-            jdbc.sql("UPDATE generation_jobs SET export_attempts = export_attempts + 1 WHERE id = :id").param("id", job).update()
             try {
                 export(job, user, key)
                 done++

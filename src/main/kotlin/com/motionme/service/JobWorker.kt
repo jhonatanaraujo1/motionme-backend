@@ -60,21 +60,45 @@ class JobWorker(
         }
     }
 
+    /**
+     * Consulta o provedor dos jobs PROCESSING. Justo: os consultados ha mais tempo primeiro (last_polled_at), para que
+     * com mais de POLL_BATCH jobs em curso nenhum fique sem ser consultado (e estornado por timeout com o provedor a cobrar).
+     * Em paralelo, para que um provedor lento nao transforme um ciclo em minutos.
+     */
     fun pollProcessing() {
         val jobs = jdbc.sql(
-            "SELECT id, provider_job_id FROM generation_jobs WHERE status = 'PROCESSING' AND provider = :p ORDER BY updated_at LIMIT 50",
-        ).param("p", provider.name).query { rs, _ -> rs.getObject(1, UUID::class.java) to rs.getString(2) }.list()
-        for ((jobId, providerJobId) in jobs) {
-            try {
-                when (val s = provider.poll(providerJobId)) {
-                    ProviderStatus.Processing -> Unit
-                    is ProviderStatus.Succeeded -> generation.markSucceeded(jobId, s.resultUrl)
-                    is ProviderStatus.Failed -> generation.failAndRefund(jobId, s.reason)
-                }
-            } catch (e: Exception) {
-                log.warn("Polling job {} failed, will retry: {}", jobId, e.message)
+            """UPDATE generation_jobs SET last_polled_at = now() WHERE id IN (
+                 SELECT id FROM generation_jobs WHERE status = 'PROCESSING' AND provider = :p
+                 ORDER BY last_polled_at NULLS FIRST, created_at LIMIT :n FOR UPDATE SKIP LOCKED)
+               RETURNING id, provider_job_id""",
+        ).param("p", provider.name).param("n", POLL_BATCH)
+            .query { rs, _ -> rs.getObject(1, UUID::class.java) to rs.getString(2) }.list()
+        if (jobs.isEmpty()) return
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(minOf(POLL_PARALLELISM, jobs.size))
+        try {
+            jobs.map { (jobId, providerJobId) -> pool.submit { pollOne(jobId, providerJobId) } }.forEach {
+                try { it.get() } catch (e: Exception) { log.warn("Polling task failed: {}", e.message) }
             }
+        } finally {
+            pool.shutdown()
         }
+    }
+
+    private fun pollOne(jobId: UUID, providerJobId: String) {
+        try {
+            when (val s = provider.poll(providerJobId)) {
+                ProviderStatus.Processing -> Unit
+                is ProviderStatus.Succeeded -> generation.markSucceeded(jobId, s.resultUrl)
+                is ProviderStatus.Failed -> generation.failAndRefund(jobId, s.reason)
+            }
+        } catch (e: Exception) {
+            log.warn("Polling job {} failed, will retry: {}", jobId, e.message)
+        }
+    }
+
+    private companion object {
+        const val POLL_BATCH = 100
+        const val POLL_PARALLELISM = 8
     }
 
     /**
@@ -138,7 +162,7 @@ class JobWorker(
      */
     fun expireStaleProcessing() {
         val ids = jdbc.sql(
-            "SELECT id FROM generation_jobs WHERE status = 'PROCESSING' AND updated_at < now() - make_interval(secs => :s) LIMIT 50",
+            "SELECT id FROM generation_jobs WHERE status = 'PROCESSING' AND updated_at < now() - make_interval(secs => :s) ORDER BY updated_at LIMIT 200",
         ).param("s", props.worker.processingTimeoutSeconds.toDouble()).query { rs, _ -> rs.getObject(1, UUID::class.java) }.list()
         ids.forEach {
             log.error("event=job_processing_timeout job={} - possivel custo no provedor, REVISAO HUMANA", it)

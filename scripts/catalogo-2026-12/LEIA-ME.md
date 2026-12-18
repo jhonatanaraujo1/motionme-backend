@@ -1,6 +1,6 @@
 # Pacote do catálogo — 6 templates do piloto (18/12/2026)
 
-> **Segundo lote — os 7 vídeos do fundador (V27, ADR-043).** Preparados com `preparar_media_fundador.py` (corta a 9,92 s, previews com barras nos horizontais) em `arsenal/pacote-catalogo-fundador-2026-12/`. Os 7 previews já estão online (commit `c2e83c8` do front). Falta: arrastar `subir-no-railway/<slug>/reference.mp4` (7 pastas) para dentro da pasta `template` do bucket, eu verificar por listagem e sha256, e só depois o push da V27. Ver ADR-043 para os riscos aceites.
+> **Segundo lote — os 7 vídeos do fundador (V27, ADR-043): NO AR desde 18/12/2026.** Preparados com `preparar_media_fundador.py` (corta a 9,92 s, previews com barras nos horizontais) em `arsenal/pacote-catalogo-fundador-2026-12/`. Previews no site (commit `c2e83c8` do front), 7 referências no bucket (sha256 verificado) e V27 em produção (a API devolve 13 templates). Ver ADR-043 para os riscos aceites. Sem geração real de teste ainda.
 > Para acrescentar mais vídeos no futuro: copiar este padrão (script → previews no front → bucket → migration).
 
 **Estado (18/12/2026): previews online no site (passo 2 feito); referências, base de dados e ativação por fazer.** O catálogo de produção continua vazio (`GET /api/v1/templates` = `[]`), o bucket e a base de produção não foram tocados. Cada passo abaixo é do fundador (VALIDAÇÃO HUMANA).

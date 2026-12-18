@@ -161,6 +161,19 @@ class CatalogPackageTest : IntegrationTestBase() {
     }
 
     @Test
+    fun `V28 takes the puppies template off the public list because the provider always rejects it`() {
+        run(migration)
+        run(founderMigration)
+        run(Path.of("src", "main", "resources", "db", "migration", "V28__retirar_cachorros_no_teclado.sql"))
+        val r = rows(founderSlugs).associateBy { it["slug"] }
+        assertEquals(false, r.getValue("cachorros-no-teclado")["active"], "o fal devolve 422 (sem corpo humano): nao se vende")
+        assertTrue(founderSlugs.filter { it != "cachorros-no-teclado" }.all { r.getValue(it)["active"] == true }, "os outros 6 ficam no ar")
+        val publicSlugs = templates.list(null, 100).map { it.slug }
+        assertTrue("cachorros-no-teclado" !in publicSlugs, "a API publica nao o mostra")
+        assertEquals(12, publicSlugs.count { it in slugs + founderSlugs }, "6 do piloto + 6 do fundador")
+    }
+
+    @Test
     fun `V27 slugs match the ones the media script prepares, so a file never goes to a key without a row`() {
         val script = Files.readString(dir.resolve("preparar_media_fundador.py"), Charsets.UTF_8)
         val fromScript = Regex("""\(".*?\.mp4", "([a-z0-9-]+)"\)""").findAll(script).map { it.groupValues[1] }.toList()

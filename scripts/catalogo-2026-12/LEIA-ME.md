@@ -28,7 +28,7 @@ Todos com o selo `NOVO` (o único verdadeiro: não há dados de que alguma estej
 **0. Ouvir** os 6 ficheiros de `referencias/` até ao fim. Sem voz, sem letra, sem melodia reconhecível. Confirmar os termos comerciais da música gerada no Higgsfield. Quem não passar, sai da lista nos passos 2 e 3.
 
 **1. Subir as referências para o storage privado.** Duas formas:
-- *Painel do Railway (sem código):* abrir o bucket e carregar cada `referencias/<slug>.mp4` com a chave exata `templates/<slug>/reference.mp4`.
+- *Painel do Railway (sem código):* abrir o bucket e carregar cada `referencias/<slug>.mp4` com a chave exata `template/<slug>/reference.mp4`.
 - *Script (com verificação de tamanho, ETag e sha256):*
   ```powershell
   python -I scripts\catalogo-2026-12\upload_referencias.py arsenal\pacote-catalogo-2026-12            # simulação, não envia nada

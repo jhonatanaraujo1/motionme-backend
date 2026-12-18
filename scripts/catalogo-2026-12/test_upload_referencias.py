@@ -19,7 +19,7 @@ def make_package(root: Path, data: bytes | None = None, sha: str | None = None) 
     (root / "referencias").mkdir()
     (root / "referencias" / "t.mp4").write_bytes(data)
     (root / "manifesto.json").write_text(json.dumps([{
-        "slug": "t", "reference_storage_key": "templates/t/reference.mp4",
+        "slug": "t", "reference_storage_key": "template/t/reference.mp4",
         "referencia": {"ficheiro": "referencias/t.mp4", "sha256": sha or hashlib.sha256(data).hexdigest()},
     }]), encoding="utf-8")
     return root

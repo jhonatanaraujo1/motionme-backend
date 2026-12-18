@@ -25,8 +25,11 @@ class CatalogPackageTest : IntegrationTestBase() {
     private val slugs = listOf("danca-da-consoada", "onda-de-ombros", "vira-e-olha", "neon-sem-cortes", "reencontro", "postal-da-falesia")
     private val swapSlugs = setOf("vira-e-olha", "neon-sem-cortes", "reencontro", "postal-da-falesia")
 
-    private fun run(file: String) {
-        val path = dir.resolve(file)
+    private val migration = Path.of("src", "main", "resources", "db", "migration", "V26__catalogo_inicial_piloto.sql")
+
+    private fun run(file: String) = run(dir.resolve(file))
+
+    private fun run(path: Path) {
         assertTrue(Files.exists(path), "falta $path (o teste corre na raiz do projeto)")
         val sql = Files.readAllLines(path, Charsets.UTF_8).filterNot { it.trimStart().startsWith("--") }.joinToString("\n")
         sql.split(";").map { it.trim() }.filter { it.isNotEmpty() }.forEach { ownerJdbc.sql(it).update() }
@@ -77,7 +80,7 @@ class CatalogPackageTest : IntegrationTestBase() {
             val slug = t["slug"] as String
             assertTrue((t["dur"] as Int) in 1..10, "$slug: duracao fora de 1..10 s")
             assertEquals("https://motionme-ai.vercel.app/previews/$slug.mp4", t["preview"])
-            assertEquals("templates/$slug/reference.mp4", t["key"])
+            assertEquals("template/$slug/reference.mp4", t["key"])
             assertEquals("NOVO", t["badge"], "$slug: so ha dados para o selo NOVO")
             assertTrue((t["rights"] as String).contains("Geracao propria") && (t["rights"] as String).contains("job "), "$slug: base de direitos sem origem")
             assertEquals(slug in swapSlugs, t["swap"], "$slug: supports_swap")
@@ -103,6 +106,26 @@ class CatalogPackageTest : IntegrationTestBase() {
         assertTrue(rows().all { it["sound"] == true })
         val id = ownerJdbc.sql("SELECT id FROM templates WHERE slug = 'reencontro'").query(java.util.UUID::class.java).single()
         assertTrue(templates.requireActive(id).keepsOriginalSound)
+    }
+
+    @Test
+    fun `migration V26 publishes the six with sound on, in order, with the exact storage keys`() {
+        // O Flyway ja a correu no arranque; limpamos e voltamos a correr o proprio ficheiro para o provar de forma estavel.
+        run(migration)
+        val r = rows()
+        assertEquals(slugs, r.map { it["slug"] }, "ordem de apresentacao (Consoada primeiro)")
+        assertTrue(r.all { it["active"] == true && it["sound"] == true }, "ativos e com som (decisao do fundador, 18/12)")
+        r.forEach {
+            val slug = it["slug"] as String
+            assertEquals("template/$slug/reference.mp4", it["key"], "$slug: chave tem de ser igual a do ficheiro no bucket")
+            assertEquals("https://motionme-ai.vercel.app/previews/$slug.mp4", it["preview"])
+            assertEquals("NOVO", it["badge"])
+            assertEquals(slug in swapSlugs, it["swap"], "$slug: supports_swap")
+            assertTrue((it["dur"] as Int) in 1..10)
+        }
+        assertEquals(slugs, templates.list(null, 100).map { it.slug }.filter { it in slugs }, "aparecem na API publica, pela ordem")
+        run(migration) // idempotente
+        assertEquals(6, rows().size)
     }
 
     @Test

@@ -36,7 +36,7 @@ REF_W, REF_H = 1080, 1920
 PRE_W, PRE_H = 720, 1280
 MAX_COPY_MBPS = 20.0
 MAX_SECONDS = 10.0  # template_max_duration (V8) e app.pricing.max-video-seconds
-KEY_PREFIX = "templates"
+KEY_PREFIX = "template"
 
 
 def probe(path: Path) -> dict:

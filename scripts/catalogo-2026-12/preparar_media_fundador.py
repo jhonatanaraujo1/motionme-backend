@@ -6,7 +6,7 @@ Uso (a pasta de saida tem de estar vazia ou nao existir):
 
 Saida (mesmo formato do preparar_media.py, por isso o upload_referencias.py tambem a le):
     referencias/<slug>.mp4          formato original (so cortado se passar de 10 s), COM som. Storage PRIVADO.
-    previews/<slug>.mp4             H.264 leve, SEM audio, para o URL https publico. Verticais: 720x1280. Horizontais: 960 de
+    previews/<slug>.mp4             H.264 leve, COM som (AAC 96 kbps), para o URL https publico. Verticais: 720x1280. Horizontais: 960 de
                                     largura no formato original, SEM barras (o site mostra-os num cartao deitado, V29).
     subir-no-railway/<slug>/reference.mp4   copia pronta a arrastar para a pasta `template` do bucket.
     manifesto.json                  slug, chave de storage, tamanho, sha256, resolucao, duracao e fotogramas.
@@ -36,6 +36,7 @@ CLIPS = [
 ]
 PRE_W, PRE_H = 720, 1280  # preview dos verticais
 PRE_WIDE_W = 960  # preview dos horizontais: esta largura, altura proporcional (par), sem barras
+PRE_AUDIO_BPS = 96_000  # o preview leva o som da referencia, mais leve (a referencia fica a 160 kbps)
 MAX_SECONDS = 10.0  # template_max_duration (V8) e app.pricing.max-video-seconds
 CUT_SECONDS = MAX_SECONDS - 0.05  # folga: o contentor pode arredondar a duracao para cima
 KEY_PREFIX = "template"
@@ -62,7 +63,7 @@ def cut_frames(total_frames: int, fps: float) -> int | None:
 
 
 def transcode(src: Path, dst: Path, width: int, height: int, crf: int, with_audio: bool, maxrate: str | None = None,
-              max_frames: int | None = None) -> None:
+              max_frames: int | None = None, audio_bitrate: int = 160_000) -> None:
     """Recodifica video (e audio) mantendo a sincronia: os timestamps originais sao preservados. Se max_frames, corta ai."""
     with av.open(str(src)) as inp, av.open(str(dst), "w", options={"movflags": "+faststart"}) as out:
         vin = inp.streams.video[0]
@@ -78,7 +79,7 @@ def transcode(src: Path, dst: Path, width: int, height: int, crf: int, with_audi
         if ain is not None:
             aout = out.add_stream("aac", rate=44100)
             aout.layout = "stereo"
-            aout.bit_rate = 160_000
+            aout.bit_rate = audio_bitrate
             resampler = av.AudioResampler(format="fltp", layout="stereo", rate=44100)
 
         # Fim do corte em segundos: o som so entra se o fotograma de audio TERMINAR antes do ultimo fotograma de video.
@@ -141,10 +142,10 @@ def prepare_one(src: Path, slug: str, out_dir: Path) -> tuple[dict, list[str]]:
         transcode(src, ref, p["width"], p["height"], crf=18, with_audio=True, maxrate="8M", max_frames=keep)
         how = f"cortado aos primeiros {keep} fotogramas ({keep / p['fps']:.2f} s) e recodificado (crf 18, teto 8 Mbps)"
     pre_w, pre_h = preview_size(p["width"], p["height"])
-    transcode(ref, pre, pre_w, pre_h, crf=26, with_audio=False, maxrate="1.6M")
+    transcode(ref, pre, pre_w, pre_h, crf=26, with_audio=True, maxrate="1.6M", audio_bitrate=PRE_AUDIO_BPS)
 
     pr, pp = probe(ref), probe(pre)
-    checks = (("referencia", pr, p["width"], p["height"], True), ("preview", pp, pre_w, pre_h, False))
+    checks = (("referencia", pr, p["width"], p["height"], True), ("preview", pp, pre_w, pre_h, True))
     for label, info, w, h, want_audio in checks:
         if (info["width"], info["height"]) != (w, h):
             problems.append(f"{slug} {label}: {info['width']}x{info['height']} em vez de {w}x{h}")

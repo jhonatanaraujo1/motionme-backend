@@ -107,6 +107,7 @@ class PrepareOne(unittest.TestCase):
         self.assertEqual(entry["reference_storage_key"], "template/teste-longo/reference.mp4")
         self.assertEqual((entry["referencia"]["width"], entry["referencia"]["height"]), (640, 360))
         self.assertEqual((entry["preview"]["width"], entry["preview"]["height"]), (960, 540))  # formato original, sem barras
+        self.assertEqual(entry["preview"]["audio"], "aac")  # o preview leva o som (o player da trend deixa ligá-lo)
 
     def test_short_vertical_clip_is_copied_untouched(self):
         src = self.dir / "short.mp4"

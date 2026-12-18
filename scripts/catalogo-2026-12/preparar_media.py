@@ -6,8 +6,8 @@ Uso (a pasta de saida tem de estar vazia ou nao existir):
 
 Saida:
     referencias/<slug>.mp4  1080x1920, H.264, AAC, COM som. Vai para o storage PRIVADO (reference_storage_key). Nao e exposto.
-    previews/<slug>.mp4     720x1280, H.264 leve, SEM audio. Vai para um URL https publico (preview_url): a pagina so a
-                            mostra muda e em loop (PreviewVideo.tsx), por isso nao leva audio nem direitos de musica.
+    previews/<slug>.mp4     720x1280, H.264 leve, COM som (AAC 96 kbps). Vai para um URL https publico (preview_url): o site
+                            toca-o mudo e em loop na grelha e deixa ligar o som no player da trend (PreviewVideo.tsx).
     manifesto.json          slug, chave de storage, tamanho, sha256, resolucao e duracao de cada ficheiro.
 
 Regras: o clip que ja esta em 1080x1920 e com debito <= 20 Mbps e copiado SEM recodificar (o P1 foi o que testei no fal);
@@ -34,6 +34,7 @@ CLIPS = {
 }
 REF_W, REF_H = 1080, 1920
 PRE_W, PRE_H = 720, 1280
+PRE_AUDIO_BPS = 96_000   # o preview leva o som da referencia, mais leve (a referencia fica a 160 kbps)
 MAX_COPY_MBPS = 20.0
 MAX_SECONDS = 10.0  # template_max_duration (V8) e app.pricing.max-video-seconds
 KEY_PREFIX = "template"
@@ -53,7 +54,8 @@ def probe(path: Path) -> dict:
         }
 
 
-def transcode(src: Path, dst: Path, width: int, height: int, crf: int, with_audio: bool, maxrate: str | None = None) -> None:
+def transcode(src: Path, dst: Path, width: int, height: int, crf: int, with_audio: bool, maxrate: str | None = None,
+              audio_bitrate: int = 160_000) -> None:
     """Recodifica video (e audio) mantendo a duracao e a sincronia: os timestamps originais sao preservados."""
     with av.open(str(src)) as inp, av.open(str(dst), "w", options={"movflags": "+faststart"}) as out:
         vin = inp.streams.video[0]
@@ -69,7 +71,7 @@ def transcode(src: Path, dst: Path, width: int, height: int, crf: int, with_audi
         if ain is not None:
             aout = out.add_stream("aac", rate=44100)
             aout.layout = "stereo"
-            aout.bit_rate = 160_000
+            aout.bit_rate = audio_bitrate
             resampler = av.AudioResampler(format="fltp", layout="stereo", rate=44100)
 
         # O ultimo pacote (vazio) obriga o descodificador a largar os fotogramas que tem em fila (B-frames): nao o saltar.
@@ -125,9 +127,9 @@ def main(argv: list[str]) -> int:
         else:
             transcode(src, ref, REF_W, REF_H, crf=18, with_audio=True, maxrate="14M")
             how = "recodificado 1080x1920 (crf 18, teto 14 Mbps)"
-        transcode(ref, pre, PRE_W, PRE_H, crf=26, with_audio=False, maxrate="1.6M")
+        transcode(ref, pre, PRE_W, PRE_H, crf=26, with_audio=True, maxrate="1.6M", audio_bitrate=PRE_AUDIO_BPS)
         pr, pp = probe(ref), probe(pre)
-        for label, info, w, h, want_audio in (("referencia", pr, REF_W, REF_H, True), ("preview", pp, PRE_W, PRE_H, False)):
+        for label, info, w, h, want_audio in (("referencia", pr, REF_W, REF_H, True), ("preview", pp, PRE_W, PRE_H, True)):
             if (info["width"], info["height"]) != (w, h):
                 problems.append(f"{slug} {label}: {info['width']}x{info['height']} em vez de {w}x{h}")
             if bool(info["audio"]) != want_audio:

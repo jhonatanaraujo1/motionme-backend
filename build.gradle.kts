@@ -60,4 +60,6 @@ dependencies {
 
 tasks.withType<Test> {
     useJUnitPlatform()
+    // CatalogPackageTest corre os SQL de scripts/catalogo-2026-12: se mudarem, o teste tem de voltar a correr (senao o verde e velho).
+    inputs.files(fileTree("scripts/catalogo-2026-12") { include("*.sql") }).withPropertyName("catalogSql")
 }

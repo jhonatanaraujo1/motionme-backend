@@ -1,0 +1,115 @@
+package com.motionme
+
+import com.motionme.exception.NotFoundException
+import com.motionme.service.TemplateService
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Test
+import org.springframework.beans.factory.annotation.Autowired
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+/**
+ * Corre os 3 SQL REAIS do pacote do catalogo (scripts/catalogo-2026-12) contra o schema migrado, como a role dona.
+ * Prova que: o passo 1 insere os 6 templates INATIVOS (nada aparece nem se pode usar), e idempotente, respeita as
+ * restricoes do produto; o passo 2 liga o som so por SQL; o passo 3 publica. Se o schema mudar e o SQL partir, falha aqui
+ * e nao em producao.
+ */
+class CatalogPackageTest : IntegrationTestBase() {
+    @Autowired lateinit var templates: TemplateService
+
+    private val dir = Path.of("scripts", "catalogo-2026-12")
+    private val slugs = listOf("danca-da-consoada", "onda-de-ombros", "vira-e-olha", "neon-sem-cortes", "reencontro", "postal-da-falesia")
+    private val swapSlugs = setOf("vira-e-olha", "neon-sem-cortes", "reencontro", "postal-da-falesia")
+
+    private fun run(file: String) {
+        val path = dir.resolve(file)
+        assertTrue(Files.exists(path), "falta $path (o teste corre na raiz do projeto)")
+        val sql = Files.readAllLines(path, Charsets.UTF_8).filterNot { it.trimStart().startsWith("--") }.joinToString("\n")
+        sql.split(";").map { it.trim() }.filter { it.isNotEmpty() }.forEach { ownerJdbc.sql(it).update() }
+    }
+
+    private fun clean() {
+        ownerJdbc.sql("DELETE FROM templates WHERE slug IN (:s)").param("s", slugs).update()
+    }
+
+    @BeforeEach fun before() = clean()
+    @AfterEach fun after() = clean()
+
+    private fun rows() = ownerJdbc.sql(
+        "SELECT slug, category, badge, preview_url, reference_storage_key, duration_seconds, rights_basis, supports_swap, active, keeps_original_sound, sort_order " +
+            "FROM templates WHERE slug IN (:s) ORDER BY sort_order",
+    ).param("s", slugs).query { rs, _ ->
+        mapOf(
+            "slug" to rs.getString(1), "category" to rs.getString(2), "badge" to rs.getString(3), "preview" to rs.getString(4),
+            "key" to rs.getString(5), "dur" to rs.getInt(6), "rights" to rs.getString(7), "swap" to rs.getBoolean(8),
+            "active" to rs.getBoolean(9), "sound" to rs.getBoolean(10), "order" to rs.getInt(11),
+        )
+    }.list()
+
+    @Test
+    fun `step 1 inserts the six templates inactive, invisible and unusable`() {
+        run("1-inserir-templates.sql")
+        val r = rows()
+        assertEquals(slugs, r.map { it["slug"] })
+        assertTrue(r.none { it["active"] == true }, "nenhum pode nascer ativo")
+        assertTrue(r.none { it["sound"] == true }, "o som e uma decisao separada (passo 2)")
+        val visible = templates.list(null, 100).map { it.slug }
+        assertTrue(slugs.none { it in visible }, "inativos nao aparecem na API publica")
+        val id = ownerJdbc.sql("SELECT id FROM templates WHERE slug = 'onda-de-ombros'").query(java.util.UUID::class.java).single()
+        assertFailsWith<NotFoundException> { templates.requireActive(id) }
+    }
+
+    @Test
+    fun `step 1 is idempotent`() {
+        run("1-inserir-templates.sql")
+        run("1-inserir-templates.sql")
+        assertEquals(6, rows().size)
+    }
+
+    @Test
+    fun `every row follows the product rules`() {
+        run("1-inserir-templates.sql")
+        for (t in rows()) {
+            val slug = t["slug"] as String
+            assertTrue((t["dur"] as Int) in 1..10, "$slug: duracao fora de 1..10 s")
+            assertEquals("https://motionme-ai.vercel.app/previews/$slug.mp4", t["preview"])
+            assertEquals("templates/$slug/reference.mp4", t["key"])
+            assertEquals("NOVO", t["badge"], "$slug: so ha dados para o selo NOVO")
+            assertTrue((t["rights"] as String).contains("Geracao propria") && (t["rights"] as String).contains("job "), "$slug: base de direitos sem origem")
+            assertEquals(slug in swapSlugs, t["swap"], "$slug: supports_swap")
+        }
+        assertEquals("danca-da-consoada", rows().first()["slug"], "a trend de Natal vai primeiro")
+        assertEquals(setOf("danca", "trend", "cinema", "cenas"), rows().map { it["category"] }.toSet())
+    }
+
+    @Test
+    fun `step 3 publishes them in order and keeps sound off`() {
+        run("1-inserir-templates.sql")
+        run("3-ativar-templates.sql")
+        val visible = templates.list(null, 100).map { it.slug }.filter { it in slugs }
+        assertEquals(slugs, visible)
+        assertTrue(rows().none { it["sound"] == true }, "publicar nao liga o som")
+    }
+
+    @Test
+    fun `step 2 turns the sound on only for the templates in the file and requireActive reflects it`() {
+        run("1-inserir-templates.sql")
+        run("2-ligar-som.sql")
+        run("3-ativar-templates.sql")
+        assertTrue(rows().all { it["sound"] == true })
+        val id = ownerJdbc.sql("SELECT id FROM templates WHERE slug = 'reencontro'").query(java.util.UUID::class.java).single()
+        assertTrue(templates.requireActive(id).keepsOriginalSound)
+    }
+
+    @Test
+    fun `the runtime role cannot run the package scripts`() {
+        // Defesa em camadas: a role da app so le templates. O pacote tem de ser corrido pela role DONA.
+        run("1-inserir-templates.sql")
+        val ex = runCatching { jdbc.sql("UPDATE templates SET active = true WHERE slug = 'onda-de-ombros'").update() }
+        assertTrue(ex.isFailure, "a role da app nao pode publicar templates")
+    }
+}

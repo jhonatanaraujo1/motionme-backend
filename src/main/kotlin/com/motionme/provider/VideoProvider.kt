@@ -10,6 +10,11 @@ data class ProviderRequest(
     val referenceVideoUrl: String,
     val sceneryPrompt: String?,
     val script: String?,
+    /**
+     * true = o resultado leva o som do video de referencia. Desligado por defeito (seguro): so um template curado e
+     * explicitamente aprovado o liga. O som de videos enviados por utilizadores nunca e mantido (direitos de autor).
+     */
+    val keepOriginalSound: Boolean = false,
 )
 
 sealed interface ProviderStatus {

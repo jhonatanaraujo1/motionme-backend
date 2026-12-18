@@ -22,8 +22,11 @@ class FakeVideoProvider : VideoProvider {
     override val name = "fake"
     @Volatile var failSubmit = false
     @Volatile var status: ProviderStatus = ProviderStatus.Processing
+    /** Ultimo pedido recebido, para os testes verificarem o que seguiria para o provedor real. */
+    @Volatile var lastRequest: ProviderRequest? = null
 
     override fun submit(request: ProviderRequest): String {
+        lastRequest = request
         if (failSubmit) throw IllegalStateException("provider down")
         return "fake-" + request.jobId
     }

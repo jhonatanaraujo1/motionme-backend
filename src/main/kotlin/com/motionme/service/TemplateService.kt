@@ -20,7 +20,7 @@ data class TemplateView(
 )
 
 /** Uso interno (geracao): carrega a chave do video de referencia, que nunca sai pela API. */
-data class TemplateRef(val id: UUID, val referenceStorageKey: String)
+data class TemplateRef(val id: UUID, val referenceStorageKey: String, val keepsOriginalSound: Boolean = false)
 
 @Service
 class TemplateService(private val jdbc: JdbcClient) {
@@ -47,9 +47,9 @@ class TemplateService(private val jdbc: JdbcClient) {
 
     /** Template inativo ou inexistente => 404 (mesmo erro para os dois: nao revela o catalogo oculto). */
     fun requireActive(id: UUID): TemplateRef =
-        jdbc.sql("SELECT id, reference_storage_key FROM templates WHERE id = :id AND active")
+        jdbc.sql("SELECT id, reference_storage_key, keeps_original_sound FROM templates WHERE id = :id AND active")
             .param("id", id)
-            .query { rs, _ -> TemplateRef(rs.getObject(1, UUID::class.java), rs.getString(2)) }
+            .query { rs, _ -> TemplateRef(rs.getObject(1, UUID::class.java), rs.getString(2), rs.getBoolean(3)) }
             .optional().orElseThrow { NotFoundException("Template not found") }
 
     fun supportsSwap(id: UUID): Boolean =

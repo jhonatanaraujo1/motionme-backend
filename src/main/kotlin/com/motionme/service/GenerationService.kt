@@ -83,8 +83,10 @@ class GenerationService(
         if (req.type == JobType.PERSON_SWAP && req.templateId != null && !templates.supportsSwap(req.templateId)) {
             throw BadRequestException("This trend does not support swapping the person", "SWAP_NOT_SUPPORTED")
         }
-        val videoKey = if (req.templateId != null) templates.requireActive(req.templateId).referenceStorageKey
-        else assetKey(userId, req.referenceVideoAssetId!!, AssetKind.REFERENCE_VIDEO)
+        val template = req.templateId?.let { templates.requireActive(it) }
+        val videoKey = template?.referenceStorageKey ?: assetKey(userId, req.referenceVideoAssetId!!, AssetKind.REFERENCE_VIDEO)
+        // Som: so o de um template curado e aprovado (producao propria). O video de referencia do utilizador nunca o mantem.
+        val keepSound = template?.keepsOriginalSound == true
         val quote = pricing.quote(req.type, scenery != null)
 
         // Debito + job na MESMA transacao: nunca existe job sem cobranca nem cobranca sem job.
@@ -104,7 +106,7 @@ class GenerationService(
         try {
             val ttl = Duration.ofHours(1)
             val providerJobId = provider.submit(
-                ProviderRequest(jobId, req.type, storage.presignGet(photoKey, ttl), storage.presignGet(videoKey, ttl), scenery, script),
+                ProviderRequest(jobId, req.type, storage.presignGet(photoKey, ttl), storage.presignGet(videoKey, ttl), scenery, script, keepSound),
             )
             jdbc.sql(
                 "UPDATE generation_jobs SET status = 'PROCESSING', provider = :p, provider_job_id = :pj, updated_at = now() WHERE id = :id AND status = 'PENDING'",
@@ -134,7 +136,8 @@ class GenerationService(
         if (rateLimits.hit("preview:ip:$clientIp", 86_400) > props.preview.maxPerIpPerDay) throw unavailable
 
         val photoKey = assetKey(userId, photoAssetId, AssetKind.PHOTO)
-        val videoKey = templates.requireActive(templateId).referenceStorageKey
+        val template = templates.requireActive(templateId)
+        val videoKey = template.referenceStorageKey
         val cost = jdbc.sql("SELECT est_provider_cost_cents FROM job_prices WHERE job_type = 'PERSON_SWAP'")
             .query { rs, _ -> rs.getLong(1) }.optional().orElseThrow { unavailable }
 
@@ -158,7 +161,7 @@ class GenerationService(
         try {
             val ttl = Duration.ofHours(1)
             val providerJobId = provider.submit(
-                ProviderRequest(jobId, JobType.PERSON_SWAP, storage.presignGet(photoKey, ttl), storage.presignGet(videoKey, ttl), null, null),
+                ProviderRequest(jobId, JobType.PERSON_SWAP, storage.presignGet(photoKey, ttl), storage.presignGet(videoKey, ttl), null, null, template.keepsOriginalSound),
             )
             jdbc.sql("UPDATE generation_jobs SET status = 'PROCESSING', provider = :p, provider_job_id = :pj, updated_at = now() WHERE id = :id AND status = 'PENDING'")
                 .param("p", provider.name).param("pj", providerJobId).param("id", jobId).update()

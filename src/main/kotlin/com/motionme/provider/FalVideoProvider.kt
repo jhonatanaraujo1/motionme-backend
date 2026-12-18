@@ -59,15 +59,7 @@ class FalVideoProvider(props: AppProperties) : VideoProvider {
     override fun submit(request: ProviderRequest): String {
         checkBudget()
         if (request.jobType == JobType.PERSON_SWAP) return submitSwap(request)
-        val body = linkedMapOf<String, Any>(
-            "image_url" to request.photoUrl,
-            "video_url" to request.referenceVideoUrl,
-            // 'video': a orientacao segue o video de referencia (melhor para danca, ate 30 s).
-            "character_orientation" to "video",
-            "keep_original_sound" to false,
-            "enable_safety_checker" to true,
-        )
-        request.sceneryPrompt?.takeIf { it.isNotBlank() }?.let { body["prompt"] = it }
+        val body = FalRequestBodies.motionTransfer(request)
         val resp = try {
             client.post().uri("/${if (request.jobType == JobType.MOTION_TRANSFER_STD) standardModel else model}").contentType(MediaType.APPLICATION_JSON).body(body)
                 .retrieve().body(Map::class.java)
@@ -83,14 +75,7 @@ class FalVideoProvider(props: AppProperties) : VideoProvider {
 
     /** "No video do trend": PixVerse Swap em modo person (mantem cenario e coreografia do video; troca a pessoa pela da foto). */
     private fun submitSwap(request: ProviderRequest): String {
-        val body = linkedMapOf<String, Any>(
-            "image_url" to request.photoUrl,
-            "video_url" to request.referenceVideoUrl,
-            "mode" to "person",
-            "resolution" to "720p",
-            "original_sound_switch" to false,
-            "enable_safety_checker" to true,
-        )
+        val body = FalRequestBodies.swap(request)
         val resp = try {
             client.post().uri("/$swapModel").contentType(MediaType.APPLICATION_JSON).body(body).retrieve().body(Map::class.java)
         } catch (e: RestClientResponseException) {

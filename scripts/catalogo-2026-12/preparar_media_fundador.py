@@ -1,4 +1,4 @@
-"""Prepara os 7 videos do fundador (reproducoes por IA de videos virais) para o catalogo. So PyAV + numpy (sem ffmpeg no
+"""Prepara os 7 videos do fundador (reproducoes por IA de videos virais) para o catalogo. So PyAV (sem ffmpeg no
 PATH), so le a pasta de entrada e escreve na de saida: nao toca em rede, storage, base de dados nem em segredos.
 
 Uso (a pasta de saida tem de estar vazia ou nao existir):
@@ -6,8 +6,8 @@ Uso (a pasta de saida tem de estar vazia ou nao existir):
 
 Saida (mesmo formato do preparar_media.py, por isso o upload_referencias.py tambem a le):
     referencias/<slug>.mp4          formato original (so cortado se passar de 10 s), COM som. Storage PRIVADO.
-    previews/<slug>.mp4             720x1280, H.264 leve, SEM audio, para o URL https publico. Os horizontais levam barras
-                                    pretas (cabem inteiros no cartao vertical em vez de serem cortados ao meio).
+    previews/<slug>.mp4             H.264 leve, SEM audio, para o URL https publico. Verticais: 720x1280. Horizontais: 960 de
+                                    largura no formato original, SEM barras (o site mostra-os num cartao deitado, V29).
     subir-no-railway/<slug>/reference.mp4   copia pronta a arrastar para a pasta `template` do bucket.
     manifesto.json                  slug, chave de storage, tamanho, sha256, resolucao, duracao e fotogramas.
 
@@ -23,7 +23,6 @@ import sys
 from pathlib import Path
 
 import av
-import numpy as np
 
 # (ficheiro na pasta de entrada, slug). Titulo, categoria e restantes campos estao na migracao V27.
 CLIPS = [
@@ -35,7 +34,8 @@ CLIPS = [
     ("preview-v2.mp4", "chegada-ao-evento"),
     ("preview-v4.mp4", "dueto-no-microfone"),
 ]
-PRE_W, PRE_H = 720, 1280
+PRE_W, PRE_H = 720, 1280  # preview dos verticais
+PRE_WIDE_W = 960  # preview dos horizontais: esta largura, altura proporcional (par), sem barras
 MAX_SECONDS = 10.0  # template_max_duration (V8) e app.pricing.max-video-seconds
 CUT_SECONDS = MAX_SECONDS - 0.05  # folga: o contentor pode arredondar a duracao para cima
 KEY_PREFIX = "template"
@@ -61,21 +61,8 @@ def cut_frames(total_frames: int, fps: float) -> int | None:
     return limit if total_frames > limit else None
 
 
-def letterboxed(frame: av.VideoFrame, out_w: int, out_h: int) -> av.VideoFrame:
-    """Cabe o fotograma inteiro em out_w x out_h com barras pretas (sem cortar nem esticar)."""
-    scale = min(out_w / frame.width, out_h / frame.height)
-    w, h = max(2, int(round(frame.width * scale / 2)) * 2), max(2, int(round(frame.height * scale / 2)) * 2)
-    small = frame.reformat(width=w, height=h, format="rgb24", interpolation="LANCZOS").to_ndarray()
-    canvas = np.zeros((out_h, out_w, 3), dtype=np.uint8)
-    y0, x0 = (out_h - h) // 2, (out_w - w) // 2
-    canvas[y0:y0 + h, x0:x0 + w] = small
-    out = av.VideoFrame.from_ndarray(canvas, format="rgb24")
-    out.pts, out.time_base = frame.pts, frame.time_base
-    return out.reformat(format="yuv420p")
-
-
 def transcode(src: Path, dst: Path, width: int, height: int, crf: int, with_audio: bool, maxrate: str | None = None,
-              max_frames: int | None = None, letterbox: bool = False) -> None:
+              max_frames: int | None = None) -> None:
     """Recodifica video (e audio) mantendo a sincronia: os timestamps originais sao preservados. Se max_frames, corta ai."""
     with av.open(str(src)) as inp, av.open(str(dst), "w", options={"movflags": "+faststart"}) as out:
         vin = inp.streams.video[0]
@@ -104,10 +91,7 @@ def transcode(src: Path, dst: Path, width: int, height: int, crf: int, with_audi
                     if max_frames is not None and kept >= max_frames:
                         continue
                     kept += 1
-                    if letterbox:
-                        scaled = letterboxed(frame, width, height)
-                    else:
-                        scaled = frame.reformat(width=width, height=height, format="yuv420p", interpolation="LANCZOS")
+                    scaled = frame.reformat(width=width, height=height, format="yuv420p", interpolation="LANCZOS")
                     scaled.pts, scaled.time_base = frame.pts, frame.time_base
                     out.mux(vout.encode(scaled))
                 else:
@@ -122,6 +106,13 @@ def transcode(src: Path, dst: Path, width: int, height: int, crf: int, with_audi
             for rf in resampler.resample(None):
                 out.mux(aout.encode(rf))
             out.mux(aout.encode(None))
+
+
+def preview_size(width: int, height: int) -> tuple[int, int]:
+    """Verticais: 720x1280. Horizontais: PRE_WIDE_W de largura e altura proporcional (par), sem barras pretas."""
+    if width > height:
+        return PRE_WIDE_W, max(2, int(round(PRE_WIDE_W * height / width / 2)) * 2)
+    return PRE_W, PRE_H
 
 
 def sha256(path: Path) -> str:
@@ -149,10 +140,11 @@ def prepare_one(src: Path, slug: str, out_dir: Path) -> tuple[dict, list[str]]:
     else:
         transcode(src, ref, p["width"], p["height"], crf=18, with_audio=True, maxrate="8M", max_frames=keep)
         how = f"cortado aos primeiros {keep} fotogramas ({keep / p['fps']:.2f} s) e recodificado (crf 18, teto 8 Mbps)"
-    transcode(ref, pre, PRE_W, PRE_H, crf=26, with_audio=False, maxrate="1.6M", letterbox=horizontal)
+    pre_w, pre_h = preview_size(p["width"], p["height"])
+    transcode(ref, pre, pre_w, pre_h, crf=26, with_audio=False, maxrate="1.6M")
 
     pr, pp = probe(ref), probe(pre)
-    checks = (("referencia", pr, p["width"], p["height"], True), ("preview", pp, PRE_W, PRE_H, False))
+    checks = (("referencia", pr, p["width"], p["height"], True), ("preview", pp, pre_w, pre_h, False))
     for label, info, w, h, want_audio in checks:
         if (info["width"], info["height"]) != (w, h):
             problems.append(f"{slug} {label}: {info['width']}x{info['height']} em vez de {w}x{h}")
@@ -166,7 +158,7 @@ def prepare_one(src: Path, slug: str, out_dir: Path) -> tuple[dict, list[str]]:
         problems.append(f"{slug} referencia: {pr['seconds']} s depois do corte (limite {CUT_SECONDS:.2f} s)")
 
     entry = {
-        "slug": slug, "origem": src.name, "como": how, "horizontal_com_barras_no_preview": horizontal,
+        "slug": slug, "origem": src.name, "como": how, "preview_horizontal": horizontal,
         "reference_storage_key": f"{KEY_PREFIX}/{slug}/reference.mp4",
         "original": p,
         "referencia": {"ficheiro": f"referencias/{slug}.mp4", "bytes": ref.stat().st_size, "sha256": sha256(ref), **pr},

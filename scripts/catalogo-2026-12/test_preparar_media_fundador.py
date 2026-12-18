@@ -28,7 +28,7 @@ def make_clip(path: Path, width: int, height: int, seconds: float, fps: int = 24
         for i in range(n):
             img = np.zeros((height, width, 3), dtype=np.uint8)
             img[:, :, 0] = np.roll(xs, i * 5)[None, :]
-            img[:, :, 1] = 200  # nada de preto: o teste das barras depende disto
+            img[:, :, 1] = 200
             img[:, :, 2] = (i * 7) % 255
             frame = av.VideoFrame.from_ndarray(img, format="rgb24")
             frame.pts, frame.time_base = i, Fraction(1, fps)
@@ -47,13 +47,6 @@ def make_clip(path: Path, width: int, height: int, seconds: float, fps: int = 24
                 pos += size
             out.mux(a.encode(None))
     return n
-
-
-def first_frame_luma(path: Path):
-    with av.open(str(path)) as c:
-        for f in c.decode(c.streams.video[0]):
-            return f.to_ndarray(format="gray")
-    raise AssertionError("sem fotogramas")
 
 
 class CutFrames(unittest.TestCase):
@@ -87,18 +80,11 @@ class Transcode(unittest.TestCase):
             audio_end = max(float(p.pts * p.time_base) for p in c.demux(c.streams.audio[0]) if p.pts is not None)
         self.assertLessEqual(audio_end, 238 / 24 + 0.05)
 
-    def test_letterbox_preview_has_black_bars_and_full_picture(self):
-        src = self.dir / "wide.mp4"
-        make_clip(src, 640, 360, 1.0)
-        dst = self.dir / "preview.mp4"
-        pm.transcode(src, dst, pm.PRE_W, pm.PRE_H, crf=30, with_audio=False, letterbox=True)
-        info = pm.probe(dst)
-        self.assertEqual((info["width"], info["height"]), (pm.PRE_W, pm.PRE_H))
-        self.assertIsNone(info["audio"])
-        luma = first_frame_luma(dst)
-        self.assertLess(int(luma[10, :].mean()), 30)        # barra de cima: preto
-        self.assertLess(int(luma[-10, :].mean()), 30)       # barra de baixo: preto
-        self.assertGreater(int(luma[pm.PRE_H // 2, :].mean()), 60)  # miolo: imagem
+    def test_preview_size_keeps_the_original_shape(self):
+        self.assertEqual(pm.preview_size(1280, 720), (960, 540))
+        self.assertEqual(pm.preview_size(1280, 668), (960, 500))   # altura par, sem barras
+        self.assertEqual(pm.preview_size(720, 1280), (pm.PRE_W, pm.PRE_H))
+        self.assertEqual(pm.preview_size(1080, 1920), (pm.PRE_W, pm.PRE_H))
 
 
 class PrepareOne(unittest.TestCase):
@@ -109,7 +95,7 @@ class PrepareOne(unittest.TestCase):
         (self.dir / "out" / "referencias").mkdir(parents=True)
         (self.dir / "out" / "previews").mkdir(parents=True)
 
-    def test_long_horizontal_clip_is_cut_and_letterboxed(self):
+    def test_long_horizontal_clip_is_cut_and_previewed_without_bars(self):
         src = self.dir / "long.mp4"
         make_clip(src, 640, 360, 15.0)
         entry, problems = pm.prepare_one(src, "teste-longo", self.dir / "out")
@@ -117,10 +103,10 @@ class PrepareOne(unittest.TestCase):
         self.assertEqual(entry["referencia"]["frames"], 238)
         self.assertEqual(entry["preview"]["frames"], 238)
         self.assertLess(entry["referencia"]["seconds"], pm.MAX_SECONDS)
-        self.assertTrue(entry["horizontal_com_barras_no_preview"])
+        self.assertTrue(entry["preview_horizontal"])
         self.assertEqual(entry["reference_storage_key"], "template/teste-longo/reference.mp4")
         self.assertEqual((entry["referencia"]["width"], entry["referencia"]["height"]), (640, 360))
-        self.assertEqual((entry["preview"]["width"], entry["preview"]["height"]), (720, 1280))
+        self.assertEqual((entry["preview"]["width"], entry["preview"]["height"]), (960, 540))  # formato original, sem barras
 
     def test_short_vertical_clip_is_copied_untouched(self):
         src = self.dir / "short.mp4"
@@ -129,7 +115,7 @@ class PrepareOne(unittest.TestCase):
         self.assertEqual(problems, [])
         self.assertEqual((self.dir / "out" / "referencias" / "teste-curto.mp4").read_bytes(), src.read_bytes())
         self.assertIn("copia", entry["como"])
-        self.assertFalse(entry["horizontal_com_barras_no_preview"])
+        self.assertFalse(entry["preview_horizontal"])
 
     def test_clip_without_audio_is_rejected_with_a_clear_message(self):
         src = self.dir / "mudo.mp4"

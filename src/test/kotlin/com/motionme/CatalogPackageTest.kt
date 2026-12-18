@@ -174,6 +174,22 @@ class CatalogPackageTest : IntegrationTestBase() {
     }
 
     @Test
+    fun `V29 marks only the two horizontal videos as landscape previews and the public API exposes it`() {
+        run(migration)
+        run(founderMigration)
+        // O ALTER TABLE ja correu no arranque (Flyway); com linhas novas so se reaplica o UPDATE da migracao.
+        val file = Path.of("src", "main", "resources", "db", "migration", "V29__preview_deitada.sql")
+        val updates = Files.readAllLines(file, Charsets.UTF_8).filterNot { it.trimStart().startsWith("--") }
+            .joinToString("\n").split(";").map { it.trim() }.filter { it.startsWith("UPDATE") }
+        assertEquals(1, updates.size)
+        updates.forEach { ownerJdbc.sql(it).update() }
+        val api = templates.list(null, 100).associateBy { it.slug }
+        val landscape = (slugs + founderSlugs).filter { api[it]?.landscapePreview == true }.toSet()
+        assertEquals(setOf("dupla-no-teclado", "dueto-no-microfone"), landscape, "so os dois horizontais ficam deitados")
+        assertTrue(slugs.none { api.getValue(it).landscapePreview }, "os 6 do piloto sao verticais")
+    }
+
+    @Test
     fun `V27 slugs match the ones the media script prepares, so a file never goes to a key without a row`() {
         val script = Files.readString(dir.resolve("preparar_media_fundador.py"), Charsets.UTF_8)
         val fromScript = Regex("""\(".*?\.mp4", "([a-z0-9-]+)"\)""").findAll(script).map { it.groupValues[1] }.toList()

@@ -17,6 +17,8 @@ data class TemplateView(
     val durationSeconds: Int,
     /** true = o utilizador pode escolher "No video do trend" (troca de pessoa) neste template. */
     val supportsSwap: Boolean = false,
+    /** true = o video de pre-visualizacao e horizontal (16:9): o site desenha o cartao deitado, sem barras pretas. */
+    val landscapePreview: Boolean = false,
 )
 
 /** Uso interno (geracao): carrega a chave do video de referencia, que nunca sai pela API. */
@@ -29,7 +31,7 @@ class TemplateService(private val jdbc: JdbcClient) {
         val cat = category?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
         if (cat != null && !CATEGORY.matches(cat)) throw BadRequestException("Invalid category")
         return jdbc.sql(
-            """SELECT id, slug, title, category, badge, preview_url, duration_seconds, supports_swap
+            """SELECT id, slug, title, category, badge, preview_url, duration_seconds, supports_swap, landscape_preview
                FROM templates
                WHERE active AND (CAST(:c AS varchar) IS NULL OR category = :c)
                ORDER BY sort_order, created_at DESC
@@ -41,6 +43,7 @@ class TemplateService(private val jdbc: JdbcClient) {
                     rs.getString("category"), rs.getString("badge"), rs.getString("preview_url"),
                     rs.getInt("duration_seconds"),
                     rs.getBoolean("supports_swap"),
+                    rs.getBoolean("landscape_preview"),
                 )
             }.list()
     }

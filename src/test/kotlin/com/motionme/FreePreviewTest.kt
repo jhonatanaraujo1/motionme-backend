@@ -99,7 +99,7 @@ class FreePreviewTest : IntegrationTestBase() {
     @Test
     fun `the global daily cap stops previews no matter how many accounts exist`() {
         val t = swapTemplate()
-        repeat(2) { val (u, p) = readyUser(); generation.createPreview(u, Ips.next(), p, t) } // 2 x 40c = teto de 80c
+        repeat(2) { val (u, p) = readyUser(); generation.createPreview(u, Ips.next(), p, t) } // 2 x 47c = 94c, teto de 100c
         val (u, p) = readyUser()
         val ex = assertThrows<BadRequestException> { generation.createPreview(u, Ips.next(), p, t) }
         assertEquals("PREVIEW_CAP_REACHED", ex.code)
@@ -120,7 +120,7 @@ class FreePreviewTest : IntegrationTestBase() {
         }
         go.countDown()
         pool.shutdown(); pool.awaitTermination(30, java.util.concurrent.TimeUnit.SECONDS)
-        assertEquals(2, ok.get(), "teto de 80c com previas de 40c = no maximo 2")
+        assertEquals(2, ok.get(), "teto de 100c com previas de 47c = no maximo 2")
     }
 
     @Test

@@ -106,7 +106,8 @@ abstract class IntegrationTestBase {
             registry.add("spring.datasource.password") { RUNTIME_PASSWORD }
             registry.add("app.ops.alert-email") { "ops@test.local" }
             registry.add("app.preview.enabled") { "true" }
-            registry.add("app.preview.daily-cap-cents") { "80" }
+            // 100c com previas de 47c (custo real do swap, V25) = exatamente 2 previas por dia; a 3.a (141c) e recusada.
+            registry.add("app.preview.daily-cap-cents") { "100" }
         }
     }
 }

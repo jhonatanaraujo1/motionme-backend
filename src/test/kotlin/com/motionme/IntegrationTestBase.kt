@@ -34,8 +34,23 @@ class FakeVideoProvider : VideoProvider {
     override fun poll(providerJobId: String): ProviderStatus = status
 }
 
+/** Stripe controlavel pelos testes (o recuperador de pagamentos pergunta-lhe pelas sessoes). */
+class FakeStripeSessions : com.motionme.service.StripeSessions {
+    val sessions = java.util.concurrent.ConcurrentHashMap<String, com.motionme.service.StripeSessionInfo>()
+    @Volatile var failingSessionIds: Set<String> = emptySet()
+
+    override fun retrieve(sessionId: String): com.motionme.service.StripeSessionInfo? {
+        if (sessionId in failingSessionIds) throw IllegalStateException("stripe down")
+        return sessions[sessionId]
+    }
+}
+
 @TestConfiguration
 class FakeProviderConfig {
+    @Bean
+    @Primary
+    fun fakeStripeSessions() = FakeStripeSessions()
+
     @Bean
     @Primary
     fun fakeVideoProvider() = FakeVideoProvider()

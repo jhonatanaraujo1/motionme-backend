@@ -296,3 +296,20 @@ Termos e Privacidade reescritos só com o que o produto faz (fal.ai fora do EEE,
 - **Reversão:** `UPDATE templates SET active = false WHERE slug = '...'` e, para o som, `SET keeps_original_sound = false`. Mudar o domínio dos previews = nova migration com `UPDATE ... replace(preview_url, ...)`.
 - **Risco do preview grátis:** com templates ativos, o preview grátis passa a estar exposto a visitantes; o teto diário `PREVIEW_DAILY_CAP_CENTS` e `PREVIEW_MAX_PER_IP` já em produção limitam o gasto no fal.
 - **Prefixo das chaves = `template/` (singular):** o painel do bucket não deixa renomear pastas e o fundador subiu os 6 ficheiros para `template/<slug>/reference.mp4` (mais um `reference.mp4` solto na raiz, inútil e inofensivo). Em vez de pedir um novo upload, alinhámos V26, scripts, testes e manifesto com o que está no bucket. Sha256 dos 6 verificado contra os originais.
+
+## ADR-043 — Os 7 vídeos do fundador no catálogo, apesar de 6 não cumprirem as regras (V27, 18/12/2026)
+- **Contexto:** a 17/12 o fundador enviou 7 vídeos (reproduções por IA de vídeos virais de terceiros). A validação (`memory/pesquisa/10-kit-prompts-piloto-v2.md`, secção 7) deu 0/7 conformes e 1 condicional, e no lugar deles publicámos 6 originais (V26). A 18/12 o fundador respondeu **"Todos os 7"** depois de lhe ser dito por escrito o que cada um implica.
+- **Decisão:** `V27__catalogo_fundador_7_videos.sql` insere os 7 **ativos**, **sem som** (`keeps_original_sound = false`: nunca ouvidos, origem da música desconhecida), **sem "No vídeo do trend"** (`supports_swap = false`: nunca testado com 2–6 pessoas ou nenhuma), `sort_order` 7–13 (a seguir aos 6 do piloto), `rights_basis` a dizer a verdade ("direitos NÃO verificados, risco aceito" + o motivo de cada um). Títulos sem nomes de pessoas nem de marcas.
+- **Preparação (`scripts/catalogo-2026-12/preparar_media_fundador.py`, 10 testes offline):** a base recusa mais de 10 s (`template_max_duration`), por isso os de 15 s (e o de 10,0 s) foram cortados aos primeiros 238 fotogramas (9,92 s; 298 a 30 fps) com o som a acabar com o vídeo; o de 7 s foi copiado sem recodificar. Os 2 horizontais (1280x720 e 1280x668) levam barras pretas só no preview, para caberem inteiros no cartão vertical; a referência fica no formato original.
+- **Ordem obrigatória (igual à ADR-042):** previews na Vercel (feito, commit `c2e83c8` do front) → 7 referências no bucket privado em `template/<slug>/reference.mp4`, verificadas por listagem e sha256 → só então o push da V27. Se um template ficasse ativo sem ficheiro, a geração falharia.
+- **Riscos aceites pelo fundador (por template):**
+  - `dupla-no-teclado`: horizontal, 2 pessoas, uma parece personagem de videojogo (direitos).
+  - `cantor-e-o-rato`: o único aproveitável (1 pessoa), mas com um rato ao ombro e nunca testado.
+  - `pontape-de-bicicleta`: marca Hello Kitty no fato e publicidade nos painéis (marcas).
+  - `detido-com-estilo`: 3 pessoas, polícia e detenção; um utilizador pode pôr a foto de **terceiros**, risco de difamação e assédio (reservas do assistente registadas).
+  - `cachorros-no-teclado`: **sem pessoa**; o motion transfer humano não tem de quem copiar o movimento: provável resultado estranho, sem estorno se "correr bem".
+  - `chegada-ao-evento`: multidão e marcas visíveis; pode ser filmagem real de terceiros.
+  - `dueto-no-microfone`: horizontal, 2 jogadores que parecem reais (camisolas de Portugal n.º 7 e Argentina n.º 10), logótipo Adidas, emblemas e uma **marca de água de terceiros** no canto inferior esquerdo (direito de imagem, marcas).
+- **Cliente que paga:** 2 ou mais pessoas na referência podem dar um vídeo estragado. O estorno automático só cobre falha do fornecedor, não "saiu feio". Esperar pedidos de estorno e de apoio nestes 7.
+- **Por validar (humano):** uma geração real com cada um (custa dinheiro, precisa de OK e teto), ouvir o som antes de ligar, parecer jurídico sobre imagem de jogadores reais, marcas e polícia.
+- **Reversão:** `UPDATE templates SET active = false WHERE slug = '...'` (um ou mais). Para tirar os 7 de uma vez: `WHERE slug IN (...)` com os slugs acima.

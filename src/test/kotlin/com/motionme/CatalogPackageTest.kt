@@ -27,6 +27,13 @@ class CatalogPackageTest : IntegrationTestBase() {
 
     private val migration = Path.of("src", "main", "resources", "db", "migration", "V26__catalogo_inicial_piloto.sql")
 
+    // Os 7 videos do fundador (V27, ADR-043): ativos, mudos, sem troca de pessoa, a seguir aos 6 do piloto.
+    private val founderSlugs = listOf(
+        "dupla-no-teclado", "cantor-e-o-rato", "pontape-de-bicicleta", "detido-com-estilo",
+        "cachorros-no-teclado", "chegada-ao-evento", "dueto-no-microfone",
+    )
+    private val founderMigration = Path.of("src", "main", "resources", "db", "migration", "V27__catalogo_fundador_7_videos.sql")
+
     private fun run(file: String) = run(dir.resolve(file))
 
     private fun run(path: Path) {
@@ -36,16 +43,16 @@ class CatalogPackageTest : IntegrationTestBase() {
     }
 
     private fun clean() {
-        ownerJdbc.sql("DELETE FROM templates WHERE slug IN (:s)").param("s", slugs).update()
+        ownerJdbc.sql("DELETE FROM templates WHERE slug IN (:s)").param("s", slugs + founderSlugs).update()
     }
 
     @BeforeEach fun before() = clean()
     @AfterEach fun after() = clean()
 
-    private fun rows() = ownerJdbc.sql(
+    private fun rows(which: List<String> = slugs) = ownerJdbc.sql(
         "SELECT slug, category, badge, preview_url, reference_storage_key, duration_seconds, rights_basis, supports_swap, active, keeps_original_sound, sort_order " +
             "FROM templates WHERE slug IN (:s) ORDER BY sort_order",
-    ).param("s", slugs).query { rs, _ ->
+    ).param("s", which).query { rs, _ ->
         mapOf(
             "slug" to rs.getString(1), "category" to rs.getString(2), "badge" to rs.getString(3), "preview" to rs.getString(4),
             "key" to rs.getString(5), "dur" to rs.getInt(6), "rights" to rs.getString(7), "swap" to rs.getBoolean(8),
@@ -126,6 +133,38 @@ class CatalogPackageTest : IntegrationTestBase() {
         assertEquals(slugs, templates.list(null, 100).map { it.slug }.filter { it in slugs }, "aparecem na API publica, pela ordem")
         run(migration) // idempotente
         assertEquals(6, rows().size)
+    }
+
+    @Test
+    fun `migration V27 publishes the seven founder videos muted, without swap, after the six`() {
+        run(migration)
+        run(founderMigration)
+        val r = rows(founderSlugs)
+        assertEquals(founderSlugs, r.map { it["slug"] }, "ordem de apresentacao")
+        assertEquals((7..13).toList(), r.map { it["order"] }, "a seguir aos 6 do piloto (1..6)")
+        assertTrue(r.all { it["active"] == true }, "ativos (decisao do fundador, 18/12)")
+        assertTrue(r.none { it["sound"] == true }, "som nunca ouvido e sem licenca conhecida: mudos")
+        assertTrue(r.none { it["swap"] == true }, "troca de pessoa nunca testada com estes clips")
+        r.forEach {
+            val slug = it["slug"] as String
+            assertEquals("template/$slug/reference.mp4", it["key"], "$slug: chave tem de ser igual a do ficheiro no bucket")
+            assertEquals("https://motionme-ai.vercel.app/previews/$slug.mp4", it["preview"])
+            assertEquals("NOVO", it["badge"])
+            assertTrue((it["dur"] as Int) in 1..10, "$slug: a base recusa mais de 10 s")
+            assertTrue((it["category"] as String) in setOf("danca", "trend", "cinema", "cenas"), "$slug: categoria desconhecida no front")
+            assertTrue((it["rights"] as String).contains("NAO verificados"), "$slug: a base de direitos tem de dizer a verdade")
+        }
+        assertEquals(slugs + founderSlugs, templates.list(null, 100).map { it.slug }.filter { it in slugs + founderSlugs },
+            "os 13 aparecem na API publica, os 6 do piloto primeiro")
+        run(founderMigration) // idempotente
+        assertEquals(7, rows(founderSlugs).size)
+    }
+
+    @Test
+    fun `V27 slugs match the ones the media script prepares, so a file never goes to a key without a row`() {
+        val script = Files.readString(dir.resolve("preparar_media_fundador.py"), Charsets.UTF_8)
+        val fromScript = Regex("""\(".*?\.mp4", "([a-z0-9-]+)"\)""").findAll(script).map { it.groupValues[1] }.toList()
+        assertEquals(founderSlugs, fromScript)
     }
 
     @Test

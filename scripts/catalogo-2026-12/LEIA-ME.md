@@ -1,6 +1,6 @@
 # Pacote do catálogo — 6 templates do piloto (18/12/2026)
 
-**Estado: preparado e testado, NADA publicado.** Nada foi carregado para storage, Vercel ou produção, e a base de produção não foi tocada. Cada passo abaixo é do fundador (VALIDAÇÃO HUMANA).
+**Estado (18/12/2026): previews online no site (passo 2 feito); referências, base de dados e ativação por fazer.** O catálogo de produção continua vazio (`GET /api/v1/templates` = `[]`), o bucket e a base de produção não foram tocados. Cada passo abaixo é do fundador (VALIDAÇÃO HUMANA).
 
 Os ficheiros pesados estão em `arsenal/pacote-catalogo-2026-12/` (ignorado pelo git, por causa dos `.mp4`):
 
@@ -37,7 +37,7 @@ Todos com o selo `NOVO` (o único verdadeiro: não há dados de que alguma estej
   ```
   Nunca sobrescreve; se a chave já existir com outro tamanho, pára.
 
-**2. Subir os previews** para o site: copiar `previews/*.mp4` para `web/public/previews/` e fazer deploy do front (repositório `web/`). Confirmar que `https://motionme-ai.vercel.app/previews/onda-de-ombros.mp4` abre. Se o domínio mudar, os URLs mudam (ver o comentário no passo 1 do SQL). Nota: a Vercel Hobby não é para uso comercial.
+**2. Previews no site — FEITO a 18/12/2026** (commit `6f166c6` no repositório do front). Os 6 `previews/*.mp4` estão em `web/public/previews/` e servidos em `https://motionme-ai.vercel.app/previews/<slug>.mp4`. Verificado em produção: HTTP 200, `video/mp4`, e o sha256 de cada ficheiro descarregado é igual ao do manifesto. Estar online não ativa nada: sem a linha na tabela `templates` ninguém os vê. Se o domínio mudar, os URLs mudam (ver o comentário no passo 1 do SQL). Nota: a Vercel Hobby não é para uso comercial. Cache atual: `max-age=0, must-revalidate`; se um dia quiserem cache longa, mudem o nome do ficheiro ao substituir um preview.
 
 **3. `1-inserir-templates.sql`** (role DONA do schema). Insere os 6 **inativos**: ninguém os vê nem os pode usar. Idempotente.
 

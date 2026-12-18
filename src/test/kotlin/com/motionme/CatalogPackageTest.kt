@@ -174,6 +174,17 @@ class CatalogPackageTest : IntegrationTestBase() {
     }
 
     @Test
+    fun `V30 takes the duet template off the public list because the provider always rejects it`() {
+        run(migration)
+        run(founderMigration)
+        run(Path.of("src", "main", "resources", "db", "migration", "V30__retirar_dueto_no_microfone.sql"))
+        val r = rows(founderSlugs).associateBy { it["slug"] }
+        assertEquals(false, r.getValue("dueto-no-microfone")["active"], "o fal devolve 422 (sem tronco completo): nao se vende")
+        assertTrue(founderSlugs.filter { it != "dueto-no-microfone" }.all { r.getValue(it)["active"] == true }, "os outros ficam como estavam")
+        assertTrue("dueto-no-microfone" !in templates.list(null, 100).map { it.slug }, "a API publica nao o mostra")
+    }
+
+    @Test
     fun `V29 marks only the two horizontal videos as landscape previews and the public API exposes it`() {
         run(migration)
         run(founderMigration)

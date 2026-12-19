@@ -4,6 +4,8 @@ import com.motionme.config.AppProperties
 import com.motionme.service.FulfillResult
 import com.motionme.service.PaymentService
 import com.motionme.service.ReverseResult
+import com.motionme.service.StripeOrigin
+import com.motionme.service.StripeSessions
 import com.stripe.exception.SignatureVerificationException
 import com.stripe.model.checkout.Session
 import com.stripe.net.Webhook
@@ -21,6 +23,7 @@ import java.util.UUID
 class StripeWebhookController(
     private val payments: PaymentService,
     private val props: AppProperties,
+    private val stripe: StripeSessions,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -58,9 +61,9 @@ class StripeWebhookController(
                 log.error("Could not deserialize Stripe event {}", event.id, e)
                 return ResponseEntity.badRequest().build()
             }
-            val paymentId = try {
-                UUID.fromString(session.clientReferenceId)
-            } catch (e: Exception) {
+            val paymentId = runCatching { UUID.fromString(session.clientReferenceId) }.getOrNull()
+            if (!isOurSession(session, paymentId)) return notOurs(event.type, event.id)
+            if (paymentId == null) {
                 log.warn("Stripe event {} without valid client_reference_id", event.id)
                 return ResponseEntity.ok().build()
             }
@@ -71,7 +74,9 @@ class StripeWebhookController(
         } else if (event.type == "checkout.session.expired" || event.type == "checkout.session.async_payment_failed") {
             // Multibanco/MB WAY que nunca foi pago ou falhou: fecha o registo (so se ainda CREATED; nunca mexe em saldo).
             val session = runCatching { event.dataObjectDeserializer.deserializeUnsafe() as Session }.getOrNull()
-            session?.clientReferenceId?.let { ref -> runCatching { UUID.fromString(ref) }.getOrNull() }?.let { payments.expire(it) }
+            val paymentId = session?.clientReferenceId?.let { ref -> runCatching { UUID.fromString(ref) }.getOrNull() }
+            if (session != null && !isOurSession(session, paymentId)) return notOurs(event.type, event.id)
+            paymentId?.let { payments.expire(it) }
         } else if (event.type == "charge.refunded") {
             val charge = runCatching { event.dataObjectDeserializer.deserializeUnsafe() as com.stripe.model.Charge }.getOrNull()
             val pi = charge?.paymentIntent
@@ -79,7 +84,7 @@ class StripeWebhookController(
                 log.error("Stripe event {} charge.refunded without payment_intent - REVISAO HUMANA NECESSARIA", event.id)
             } else if (charge.refunded == true) {
                 // QA-19: reembolso que chega antes do credito (pi ainda desconhecido) => 503 para o Stripe reenviar.
-                if (payments.reverse(pi, "REFUNDED") == ReverseResult.NOT_FOUND) return ResponseEntity.status(503).build()
+                if (payments.reverse(pi, "REFUNDED") == ReverseResult.NOT_FOUND) return unknownIntent(pi, event.type, event.id)
             } else {
                 log.error("Stripe event {} PARTIAL refund on payment_intent {} - REVISAO HUMANA NECESSARIA", event.id, pi)
             }
@@ -87,9 +92,39 @@ class StripeWebhookController(
             val dispute = runCatching { event.dataObjectDeserializer.deserializeUnsafe() as com.stripe.model.Dispute }.getOrNull()
             val pi = dispute?.paymentIntent
             if (pi != null) {
-                if (payments.reverse(pi, "DISPUTED") == ReverseResult.NOT_FOUND) return ResponseEntity.status(503).build()
+                if (payments.reverse(pi, "DISPUTED") == ReverseResult.NOT_FOUND) return unknownIntent(pi, event.type, event.id)
             } else log.error("Stripe event {} dispute without payment_intent - REVISAO HUMANA NECESSARIA", event.id)
         }
         return ResponseEntity.ok().build()
+    }
+
+    /**
+     * A conta Stripe e partilhada com outras apps: so tratamos o que e do MotionMe.
+     * Uma sessao e nossa se leva a nossa marca; sem marca (sessoes criadas antes dela) so se o pagamento existir na nossa base.
+     * Marca de OUTRA app => nunca nossa, mesmo que o id por acaso coincida.
+     */
+    private fun isOurSession(session: Session, paymentId: UUID?): Boolean {
+        val tag = session.metadata?.get(StripeOrigin.KEY)
+        if (tag != null) return tag == StripeOrigin.VALUE
+        return paymentId != null && payments.exists(paymentId)
+    }
+
+    private fun notOurs(type: String, eventId: String): ResponseEntity<Void> {
+        log.info("event=stripe_event_not_ours type={} id={} - ignored (shared Stripe account, handled by another app)", type, eventId)
+        return ResponseEntity.ok().build()
+    }
+
+    /**
+     * Reembolso/disputa de um payment_intent que nao esta nas nossas tabelas: ou e de outra app (200, ignora) ou e nosso e o credito
+     * ainda nao chegou (503, o Stripe reenvia: QA-19). Se nao for possivel perguntar ao Stripe, 503: nunca se ignora por duvida.
+     */
+    private fun unknownIntent(paymentIntentId: String, type: String, eventId: String): ResponseEntity<Void> {
+        val app = try {
+            stripe.paymentIntentApp(paymentIntentId)
+        } catch (e: Exception) {
+            log.warn("Could not check the origin of payment_intent {} ({}) - Stripe will retry", paymentIntentId, e.javaClass.simpleName)
+            return ResponseEntity.status(503).build()
+        }
+        return if (app == StripeOrigin.VALUE) ResponseEntity.status(503).build() else notOurs(type, eventId)
     }
 }

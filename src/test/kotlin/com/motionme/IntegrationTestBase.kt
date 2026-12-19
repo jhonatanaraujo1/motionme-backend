@@ -43,6 +43,15 @@ class FakeStripeSessions : com.motionme.service.StripeSessions {
         if (sessionId in failingSessionIds) throw IllegalStateException("stripe down")
         return sessions[sessionId]
     }
+
+    /** payment_intent -> valor do metadado `app` (ausente = sem marca). */
+    val paymentIntentApps = java.util.concurrent.ConcurrentHashMap<String, String>()
+    @Volatile var failingIntentLookup = false
+
+    override fun paymentIntentApp(paymentIntentId: String): String? {
+        if (failingIntentLookup) throw IllegalStateException("stripe down")
+        return paymentIntentApps[paymentIntentId]
+    }
 }
 
 @TestConfiguration

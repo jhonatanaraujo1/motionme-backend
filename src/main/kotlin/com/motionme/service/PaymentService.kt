@@ -82,34 +82,7 @@ class PaymentService(
         ).param("id", paymentId).param("u", userId).param("p", packageId).param("c", coins)
             .param("a", priceCents).param("cur", currency).update()
 
-        val params = SessionCreateParams.builder()
-            .setMode(SessionCreateParams.Mode.PAYMENT)
-            // Metodos (cartao, MB WAY, Multibanco) vem do Dashboard do Stripe: ativar la. Multibanco e assincrono,
-            // o credito so ocorre em checkout.session.async_payment_succeeded (ja tratado).
-            .setLocale(SessionCreateParams.Locale.PT)
-            // 3D Secure sempre que o banco o suporte: se a disputa for por fraude, a responsabilidade passa para o banco emissor.
-            .setPaymentMethodOptions(
-                SessionCreateParams.PaymentMethodOptions.builder().setCard(
-                    SessionCreateParams.PaymentMethodOptions.Card.builder()
-                        .setRequestThreeDSecure(SessionCreateParams.PaymentMethodOptions.Card.RequestThreeDSecure.ANY).build(),
-                ).build(),
-            )
-            .setSuccessUrl(props.stripe.successUrl)
-            .setCancelUrl(props.stripe.cancelUrl)
-            .setClientReferenceId(paymentId.toString())
-            .addLineItem(
-                SessionCreateParams.LineItem.builder()
-                    .setQuantity(1L)
-                    .setPriceData(
-                        SessionCreateParams.LineItem.PriceData.builder()
-                            .setCurrency(currency)
-                            .setUnitAmount(priceCents.toLong())
-                            .setProductData(
-                                SessionCreateParams.LineItem.PriceData.ProductData.builder()
-                                    .setName("$coins moedas - $name").build(),
-                            ).build(),
-                    ).build(),
-            ).build()
+        val params = checkoutParams(paymentId, name, coins, priceCents, currency)
         val options = RequestOptions.builder()
             .setApiKey(props.stripe.secretKey)
             .setIdempotencyKey("checkout-$paymentId")
@@ -125,6 +98,41 @@ class PaymentService(
             jdbc.sql("UPDATE payments SET status = 'FAILED' WHERE id = :id").param("id", paymentId).update()
             throw ExternalServiceException("Payment provider unavailable")
         }
+    }
+
+    /** Parametros do Checkout. Separado de createCheckout para se poder testar (marca da app, valores) sem chamar o Stripe. */
+    internal fun checkoutParams(paymentId: UUID, name: String, coins: Int, priceCents: Int, currency: String): SessionCreateParams {
+        return SessionCreateParams.builder()
+            .setMode(SessionCreateParams.Mode.PAYMENT)
+            // Metodos (cartao, MB WAY, Multibanco) vem do Dashboard do Stripe: ativar la. Multibanco e assincrono,
+            // o credito so ocorre em checkout.session.async_payment_succeeded (ja tratado).
+            .setLocale(SessionCreateParams.Locale.PT)
+            // 3D Secure sempre que o banco o suporte: se a disputa for por fraude, a responsabilidade passa para o banco emissor.
+            .setPaymentMethodOptions(
+                SessionCreateParams.PaymentMethodOptions.builder().setCard(
+                    SessionCreateParams.PaymentMethodOptions.Card.builder()
+                        .setRequestThreeDSecure(SessionCreateParams.PaymentMethodOptions.Card.RequestThreeDSecure.ANY).build(),
+                ).build(),
+            )
+            .setSuccessUrl(props.stripe.successUrl)
+            .setCancelUrl(props.stripe.cancelUrl)
+            .setClientReferenceId(paymentId.toString())
+            // Conta Stripe partilhada com outras apps: marca a sessao E o payment_intent (reembolsos/disputas trazem so o pi).
+            .putMetadata(StripeOrigin.KEY, StripeOrigin.VALUE)
+            .setPaymentIntentData(SessionCreateParams.PaymentIntentData.builder().putMetadata(StripeOrigin.KEY, StripeOrigin.VALUE).build())
+            .addLineItem(
+                SessionCreateParams.LineItem.builder()
+                    .setQuantity(1L)
+                    .setPriceData(
+                        SessionCreateParams.LineItem.PriceData.builder()
+                            .setCurrency(currency)
+                            .setUnitAmount(priceCents.toLong())
+                            .setProductData(
+                                SessionCreateParams.LineItem.PriceData.ProductData.builder()
+                                    .setName("$coins moedas - $name").build(),
+                            ).build(),
+                    ).build(),
+            ).build()
     }
 
     /**
@@ -197,7 +205,7 @@ class PaymentService(
             }.optional().orElse(null)
         if (row == null) {
             // QA-19: pode ser um reembolso que chegou antes do credito; o controller responde 503 e o Stripe reenvia.
-            log.warn("Reversal for unknown payment_intent {} - will be retried by Stripe; if it persists, REVISAO HUMANA", paymentIntentId)
+            log.warn("Reversal for payment_intent {} not in our payments (other app, or refund before the credit) - origin is checked next", paymentIntentId)
             return ReverseResult.NOT_FOUND
         }
         if (row[3] != "PAID") return ReverseResult.IGNORED // ja revertido (idempotente) ou nunca creditado
@@ -213,6 +221,10 @@ class PaymentService(
         if (taken < coins) log.error("Payment {} {}: {} coins already spent - REVISAO HUMANA NECESSARIA", paymentId, newStatus, coins - taken)
         return ReverseResult.DONE
     }
+
+    /** Existe um pagamento nosso com este id? Eventos do Stripe sem a marca da app so contam se o pagamento for nosso. */
+    fun exists(paymentId: UUID): Boolean =
+        jdbc.sql("SELECT EXISTS(SELECT 1 FROM payments WHERE id = :id)").param("id", paymentId).query { rs, _ -> rs.getBoolean(1) }.single()
 
     /** Sessao de checkout expirada sem pagamento: fecha o registo (so se ainda CREATED). */
     @Transactional

@@ -185,6 +185,28 @@ class CatalogPackageTest : IntegrationTestBase() {
     }
 
     @Test
+    fun `V31 turns on person swap only for the single-person singer clip and the sound for the five live founder videos`() {
+        run(migration)
+        run(founderMigration)
+        run(Path.of("src", "main", "resources", "db", "migration", "V28__retirar_cachorros_no_teclado.sql"))
+        run(Path.of("src", "main", "resources", "db", "migration", "V30__retirar_dueto_no_microfone.sql"))
+        val v31 = Path.of("src", "main", "resources", "db", "migration", "V31__troca_de_pessoa_e_som_do_fundador.sql")
+        run(v31)
+        val live = setOf("dupla-no-teclado", "cantor-e-o-rato", "pontape-de-bicicleta", "detido-com-estilo", "chegada-ao-evento")
+        val f = rows(founderSlugs).associateBy { it["slug"] }
+        assertEquals(setOf("cantor-e-o-rato"), f.filter { it.value["swap"] == true }.keys, "troca de pessoa so onde foi provada (uma so pessoa)")
+        assertTrue(live.all { f.getValue(it)["sound"] == true }, "som ligado nos 5 que estao no ar")
+        assertTrue(listOf("cachorros-no-teclado", "dueto-no-microfone").none { f.getValue(it)["sound"] == true }, "os retirados nao mudam")
+        assertTrue(live.all { f.getValue(it)["active"] == true }, "continuam no ar")
+        assertEquals(swapSlugs, rows().filter { it["swap"] == true }.map { it["slug"] }.toSet(), "o piloto nao muda")
+        val api = templates.list(null, 100).associateBy { it.slug }
+        assertEquals(true, api.getValue("cantor-e-o-rato").supportsSwap, "a API publica oferece a troca de pessoa")
+        assertEquals(false, api.getValue("dupla-no-teclado").supportsSwap)
+        run(v31) // idempotente
+        assertEquals(setOf("cantor-e-o-rato"), rows(founderSlugs).filter { it["swap"] == true }.map { it["slug"] }.toSet())
+    }
+
+    @Test
     fun `V29 marks only the two horizontal videos as landscape previews and the public API exposes it`() {
         run(migration)
         run(founderMigration)

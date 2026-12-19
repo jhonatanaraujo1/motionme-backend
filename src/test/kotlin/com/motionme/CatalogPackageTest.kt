@@ -207,6 +207,27 @@ class CatalogPackageTest : IntegrationTestBase() {
     }
 
     @Test
+    fun `V32 adds person swap to the bicycle kick only and leaves the trends where the swap picked the wrong person`() {
+        run(migration)
+        run(founderMigration)
+        run(Path.of("src", "main", "resources", "db", "migration", "V28__retirar_cachorros_no_teclado.sql"))
+        run(Path.of("src", "main", "resources", "db", "migration", "V30__retirar_dueto_no_microfone.sql"))
+        run(Path.of("src", "main", "resources", "db", "migration", "V31__troca_de_pessoa_e_som_do_fundador.sql"))
+        val v32 = Path.of("src", "main", "resources", "db", "migration", "V32__troca_de_pessoa_no_pontape_de_bicicleta.sql")
+        run(v32)
+        val f = rows(founderSlugs).associateBy { it["slug"] }
+        assertEquals(setOf("cantor-e-o-rato", "pontape-de-bicicleta"), f.filter { it.value["swap"] == true }.keys, "troca so onde foi provada")
+        listOf("dupla-no-teclado", "detido-com-estilo", "chegada-ao-evento").forEach {
+            assertEquals(false, f.getValue(it)["swap"], "$it fica sem troca de pessoa (teste 19/12 falhou ou ficou ambiguo)")
+        }
+        assertEquals(true, f.getValue("pontape-de-bicicleta")["sound"], "o som da V31 nao muda")
+        assertEquals(swapSlugs, rows().filter { it["swap"] == true && it["slug"] !in setOf("cantor-e-o-rato", "pontape-de-bicicleta") }.map { it["slug"] }.toSet(), "o piloto nao muda")
+        assertEquals(true, templates.list(null, 100).first { it.slug == "pontape-de-bicicleta" }.supportsSwap)
+        run(v32) // idempotente
+        assertEquals(setOf("cantor-e-o-rato", "pontape-de-bicicleta"), rows(founderSlugs).filter { it["swap"] == true }.map { it["slug"] }.toSet())
+    }
+
+    @Test
     fun `V29 marks only the two horizontal videos as landscape previews and the public API exposes it`() {
         run(migration)
         run(founderMigration)

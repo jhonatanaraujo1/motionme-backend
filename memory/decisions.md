@@ -369,3 +369,10 @@ Termos e Privacidade reescritos só com o que o produto faz (fal.ai fora do EEE,
 - **Limites aceites:** um pagamento nosso criado ANTES da marca, ainda por pagar e reembolsado antes de o credito chegar, seria ignorado (praticamente impossivel; so existe 1 sessao assim, a Pro abandonada). Nao protege contra o risco de conta partilhada, so o ruido e o cruzamento de eventos.
 - **Testes:** 8 novos (StripeOwnEventsTest); suite completa 228/228.
 
+## ADR-048 — Politica de reembolsos: pendente ate confirmado no Stripe (19/12/2026)
+
+- **Decisao do fundador:** reembolso fica PENDENTE ate se resolver com o Stripe; nunca se entrega/anuncia nada ao cliente antes de resolvido no Stripe; o primeiro cliente pode esperar; prazos em dias uteis.
+- **Como o sistema ja se comporta (verificado no codigo):** a app nunca move dinheiro (reembolso = pessoa no painel do Stripe); o saldo de moedas so muda quando chega `charge.refunded`/disputa do Stripe (`PaymentService.reverse`); a devolucao de moedas por geracao falhada e automatica e nao envolve o Stripe.
+- **Feito (front 5081e40):** secao "6. Reembolsos" nos Termos (pedido por email, analise em ate 5 dias uteis [numero a confirmar pelo fundador], pendente ate confirmado no Stripe, prazos por meio: MB WAY minutos, Multibanco ~1 dia, cartao 5-10 dias uteis, segundo a documentacao do Stripe) e uma frase em /moedas e /precos. Texto de rascunho: precisa da revisao juridica ja prevista.
+- **Lacunas conhecidas (nao feitas):** (1) o webhook live so assina `charge.refunded` e `charge.dispute.created`: um reembolso que FALHA depois (`refund.failed`/`refund.updated`, Stripe devolve o dinheiro ao saldo e pede outra via) nao e detetado, o saldo de moedas ja foi retirado => a pessoa ve-lo no email/painel do Stripe e repoe as moedas (credito manual so pela role dona); (2) nao ha botao "pedir reembolso" nem estado `refund_pending` na app: um pedido silencioso sem alerta nao serve enquanto `ALERT_EMAIL` estiver desligado; (3) durante a analise o cliente ainda pode gastar as moedas (so o shortfall bloqueia a conta depois do reembolso).
+

@@ -64,4 +64,30 @@ class FalRequestBodiesTest {
         assertEquals(true, on["enable_safety_checker"])
         assertTrue(on.containsKey("image_url") && on.containsKey("video_url"))
     }
+
+    @Test
+    fun `recast sends one reference photo, the chosen resolution and the safety checker`() {
+        val body = FalRequestBodies.recast(req(JobType.CHARACTER_REPLACE), "768P")
+        assertEquals("https://v.test/ref", body["video_url"])
+        assertEquals(listOf("https://p.test/photo"), body["reference_image_urls"])
+        assertEquals("768P", body["resolution"])
+        assertEquals(true, body["enable_safety_checker"])
+        assertFalse(body.containsKey("prompt"), "sem descricao o modelo troca a pessoa principal (verificado no teste real)")
+        assertFalse(body.containsKey("image_url"))
+    }
+
+    @Test
+    fun `recast with a description only replaces that person and keeps the others`() {
+        val request = req(JobType.CHARACTER_REPLACE).copy(target = PersonTarget(1, 2, 0.5, "the man in the t-shirt on the right"))
+        val prompt = FalRequestBodies.recast(request, "1080P")["prompt"] as String
+        assertTrue("the man in the t-shirt on the right" in prompt)
+        assertTrue("only" in prompt && "every other person exactly as in the original" in prompt)
+        assertEquals("1080P", FalRequestBodies.recast(request, "1080P")["resolution"])
+    }
+
+    @Test
+    fun `a blank description is ignored`() {
+        val request = req(JobType.CHARACTER_REPLACE).copy(target = PersonTarget(1, 2, 0.5, "  "))
+        assertFalse(FalRequestBodies.recast(request, "768P").containsKey("prompt"))
+    }
 }

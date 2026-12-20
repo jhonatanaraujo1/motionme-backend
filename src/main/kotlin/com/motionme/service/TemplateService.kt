@@ -56,18 +56,31 @@ class TemplateService(private val jdbc: JdbcClient, private val personPick: Pers
     /** Junta as pessoas de cada trend (uma so consulta). Sem o interruptor ligado, ninguem as ve. */
     private fun withPeople(templates: List<TemplateView>): List<TemplateView> {
         if (templates.isEmpty() || !personPick.enabled()) return templates
-        val byTemplate = jdbc.sql("SELECT id, template_id, position, label, thumb_path FROM template_people WHERE template_id IN (:ids) ORDER BY template_id, position")
+        // So trends que mantem o som original: nenhum dos motores (H3 Max, Magic Hour) tem interruptor de som, o resultado
+        // leva sempre o audio do video de referencia, e esse audio so pode sair onde esta aprovado (V24/V31).
+        val byTemplate = jdbc.sql(
+            """SELECT p.id, p.template_id, p.position, p.label, p.thumb_path
+               FROM template_people p JOIN templates t ON t.id = p.template_id
+               WHERE p.template_id IN (:ids) AND t.keeps_original_sound
+               ORDER BY p.template_id, p.position""",
+        )
             .param("ids", templates.map { it.id })
             .query { rs, _ -> rs.getObject(2, UUID::class.java) to PersonView(rs.getObject(1, UUID::class.java), rs.getInt(3), rs.getString(4), rs.getString(5)) }
             .list().groupBy({ it.first }, { it.second })
         return templates.map { t -> byTemplate[t.id]?.let { t.copy(people = it) } ?: t }
     }
 
-    /** O ponto da pessoa [personId] DESTE trend (pessoa de outro trend = null). Uso interno: nunca sai pela API. */
+    /**
+     * Como o fornecedor escolhe a pessoa [personId] DESTE trend (ponto para a Magic Hour, descricao em ingles para o H3 Max).
+     * Pessoa de outro trend, ou de um trend sem som original aprovado = null. Uso interno: nunca sai pela API.
+     */
     fun target(templateId: UUID, personId: UUID): com.motionme.provider.PersonTarget? =
-        jdbc.sql("SELECT point_x, point_y, point_seconds FROM template_people WHERE id = :p AND template_id = :t")
-            .param("p", personId).param("t", templateId)
-            .query { rs, _ -> com.motionme.provider.PersonTarget(rs.getInt(1), rs.getInt(2), rs.getDouble(3)) }.optional().orElse(null)
+        jdbc.sql(
+            """SELECT p.point_x, p.point_y, p.point_seconds, p.prompt_en
+               FROM template_people p JOIN templates t ON t.id = p.template_id
+               WHERE p.id = :p AND p.template_id = :t AND t.keeps_original_sound""",
+        ).param("p", personId).param("t", templateId)
+            .query { rs, _ -> com.motionme.provider.PersonTarget(rs.getInt(1), rs.getInt(2), rs.getDouble(3), rs.getString(4)) }.optional().orElse(null)
 
     /** Template inativo ou inexistente => 404 (mesmo erro para os dois: nao revela o catalogo oculto). */
     fun requireActive(id: UUID): TemplateRef =

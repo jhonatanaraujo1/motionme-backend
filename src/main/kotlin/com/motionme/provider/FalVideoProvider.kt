@@ -29,21 +29,33 @@ import java.util.concurrent.atomic.AtomicLong
 @ConditionalOnProperty(prefix = "app", name = ["video-provider"], havingValue = "fal")
 class FalVideoProvider(props: AppProperties, private val magicHour: ObjectProvider<MagicHourClient>) : VideoProvider {
     override val name = "fal"
-    /**
-     * Os pedidos CHARACTER_REPLACE vao para a Magic Hour (so se houver chave). O `provider` gravado no job continua "fal"
-     * (para o worker o consultar), e o id leva o prefixo `mh:`, como o `swap:` do PixVerse. Tambem passam pelo teto por hora.
-     */
-    override val supportsPersonPick: Boolean get() = magicHour.ifAvailable != null
     private val log = LoggerFactory.getLogger(javaClass)
     private val cfg = props.fal
+    private val engine = props.personPick.engine
+    /**
+     * Os pedidos CHARACTER_REPLACE vao para o motor escolhido em PERSON_PICK_ENGINE: FAL (H3 Max Recast, defeito; id `rc:`),
+     * MAGICHOUR (so se houver chave; id `mh:`) ou OFF. O `provider` gravado no job continua "fal" (para o worker o consultar).
+     * Todos passam pelo teto por hora. Ter motor NAO liga a funcionalidade: falta o preco ativo (PersonPickGate).
+     */
+    override val supportsPersonPick: Boolean
+        get() = when (engine) {
+            AppProperties.PersonPick.Engine.FAL -> true
+            AppProperties.PersonPick.Engine.MAGICHOUR -> magicHour.ifAvailable != null
+            AppProperties.PersonPick.Engine.OFF -> false
+        }
     private val model = cfg.model.trim('/')
     private val swapModel = cfg.swapModel.trim('/')
     private val standardModel = cfg.standardModel.trim('/')
+    private val recastModel = cfg.recastModel.trim('/')
     /** A fila usa so os 2 primeiros segmentos do modelo (ex.: fal-ai/kling-video) nas rotas /requests/{id}. */
     private fun base(m: String) = m.split('/').take(2).joinToString("/")
     /** O id guardado no job leva o prefixo do modo para o poll saber a que modelo perguntar (ids antigos sem prefixo = Kling). */
     private fun routeOf(providerJobId: String): Pair<String, String> =
-        if (providerJobId.startsWith(SWAP_PREFIX)) base(swapModel) to providerJobId.removePrefix(SWAP_PREFIX) else base(model) to providerJobId
+        when {
+            providerJobId.startsWith(SWAP_PREFIX) -> base(swapModel) to providerJobId.removePrefix(SWAP_PREFIX)
+            providerJobId.startsWith(RECAST_PREFIX) -> base(recastModel) to providerJobId.removePrefix(RECAST_PREFIX)
+            else -> base(model) to providerJobId
+        }
 
     private val client: RestClient
 
@@ -53,20 +65,30 @@ class FalVideoProvider(props: AppProperties, private val magicHour: ObjectProvid
     init {
         require(cfg.apiKey.isNotBlank()) { "FAL_KEY is required when VIDEO_PROVIDER=fal" }
         require(cfg.maxSubmitsPerHour > 0) { "FAL_MAX_SUBMITS_PER_HOUR must be > 0" }
+        require(cfg.recastResolution in RECAST_RESOLUTIONS) { "FAL_RECAST_RESOLUTION must be one of $RECAST_RESOLUTIONS" }
+        require(cfg.baseUrl.startsWith("https://") || cfg.baseUrl.startsWith("http://127.0.0.1:")) { "app.fal.base-url must be https (or 127.0.0.1 in tests)" }
         val http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
         val factory = JdkClientHttpRequestFactory(http).apply { setReadTimeout(Duration.ofSeconds(30)) }
         client = RestClient.builder()
-            .baseUrl("https://queue.fal.run")
+            .baseUrl(cfg.baseUrl)
             .requestFactory(factory)
             .defaultHeader("Authorization", "Key ${cfg.apiKey}")
             .build()
     }
 
     override fun submit(request: ProviderRequest): String {
+        // Pedido invalido (duracao fora de 5-30 s) falha ANTES de consumir uma vaga do teto por hora: nao gasta nada.
+        if (request.jobType == JobType.CHARACTER_REPLACE && engine == AppProperties.PersonPick.Engine.FAL) requireRecastDuration(request)
         checkBudget()
         if (request.jobType == JobType.CHARACTER_REPLACE) {
-            val mh = magicHour.ifAvailable ?: throw IllegalStateException("person pick is not available (no MAGICHOUR_API_KEY)")
-            return MAGICHOUR_PREFIX + mh.submit(request)
+            return when (engine) {
+                AppProperties.PersonPick.Engine.FAL -> submitRecast(request)
+                AppProperties.PersonPick.Engine.MAGICHOUR -> {
+                    val mh = magicHour.ifAvailable ?: throw IllegalStateException("person pick is not available (no MAGICHOUR_API_KEY)")
+                    MAGICHOUR_PREFIX + mh.submit(request)
+                }
+                AppProperties.PersonPick.Engine.OFF -> throw IllegalStateException("person pick is switched off (PERSON_PICK_ENGINE=OFF)")
+            }
         }
         if (request.jobType == JobType.PERSON_SWAP) return submitSwap(request)
         val body = FalRequestBodies.motionTransfer(request)
@@ -96,6 +118,28 @@ class FalVideoProvider(props: AppProperties, private val magicHour: ObjectProvid
         require(id.length <= 100 && id.all { it.isLetterOrDigit() || it == '-' }) { "unexpected fal request_id" }
         log.info("event=fal_submit_swap job={} request={}", request.jobId, id)
         return SWAP_PREFIX + id
+    }
+
+    /** "Escolha da pessoa": H3 Max Recast (uma foto, o som do video original fica sempre). O endpoint pede 5 a 30 s. */
+    private fun submitRecast(request: ProviderRequest): String {
+        val seconds = requireRecastDuration(request)
+        val body = FalRequestBodies.recast(request, cfg.recastResolution)
+        val resp = try {
+            client.post().uri("/$recastModel").contentType(MediaType.APPLICATION_JSON).body(body).retrieve().body(Map::class.java)
+        } catch (e: RestClientResponseException) {
+            log.error("fal recast submit rejected for job {}: HTTP {}", request.jobId, e.statusCode.value())
+            throw IllegalStateException("fal rejected the recast request (HTTP ${e.statusCode.value()})")
+        }
+        val id = resp?.get("request_id") as? String ?: throw IllegalStateException("fal returned no request_id")
+        require(id.length <= 100 && id.all { it.isLetterOrDigit() || it == '-' }) { "unexpected fal request_id" }
+        log.info("event=fal_submit_recast job={} request={} resolution={} seconds={}", request.jobId, id, cfg.recastResolution, seconds)
+        return RECAST_PREFIX + id
+    }
+
+    private fun requireRecastDuration(request: ProviderRequest): Int {
+        val seconds = request.durationSeconds
+        check(seconds != null && seconds in RECAST_MIN_SECONDS..RECAST_MAX_SECONDS) { "recast needs a $RECAST_MIN_SECONDS-$RECAST_MAX_SECONDS s video (got $seconds)" }
+        return seconds
     }
 
     override fun poll(providerJobId: String): ProviderStatus {
@@ -140,7 +184,11 @@ class FalVideoProvider(props: AppProperties, private val magicHour: ObjectProvid
 
     private companion object {
         const val SWAP_PREFIX = "swap:"
+        const val RECAST_PREFIX = "rc:"
         const val MAGICHOUR_PREFIX = "mh:"
+        const val RECAST_MIN_SECONDS = 5
+        const val RECAST_MAX_SECONDS = 30
+        val RECAST_RESOLUTIONS = setOf("768P", "1080P")
     }
 
     /** Teto duro de gasto: no maximo N submissoes por hora neste processo. */

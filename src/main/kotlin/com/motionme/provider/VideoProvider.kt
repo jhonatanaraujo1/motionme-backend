@@ -21,8 +21,12 @@ data class ProviderRequest(
     val durationSeconds: Int? = null,
 )
 
-/** Um ponto do video original (pixeis, segundo) onde a pessoa a substituir esta: o que o fornecedor usa para a escolher. */
-data class PersonTarget(val x: Int, val y: Int, val seconds: Double)
+/**
+ * Quem substituir no video original. Magic Hour escolhe por PONTO (pixeis, segundo); o H3 Max da fal escolhe por ORDEM
+ * (esquerda para a direita) ou por TEXTO: [description] (em ingles, ex.: "the man in the t-shirt on the right"), so nos
+ * trends com mais de uma pessoa. Sem descricao = o modelo troca a pessoa principal (verificado no teste real).
+ */
+data class PersonTarget(val x: Int, val y: Int, val seconds: Double, val description: String? = null)
 
 sealed interface ProviderStatus {
     data object Processing : ProviderStatus

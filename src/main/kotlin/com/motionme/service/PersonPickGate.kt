@@ -5,9 +5,10 @@ import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Component
 
 /**
- * Interruptor unico da "escolha de pessoa": so existe quando o fornecedor sabe fazer (chave da Magic Hour presente) E o
- * preco do CHARACTER_REPLACE foi ATIVADO pelo fundador (dinheiro = validacao humana, ver V33). Qualquer um a faltar =
- * o ecra nao a oferece, a API nao devolve pessoas e o backend recusa o pedido. Nada muda para quem ja usa o produto.
+ * Interruptor unico da "escolha de pessoa": so existe quando o motor esta ligado (PERSON_PICK_ENGINE: FAL por defeito,
+ * MAGICHOUR com chave, ou OFF) E o preco do CHARACTER_REPLACE foi ATIVADO pelo fundador (dinheiro = validacao humana,
+ * ver V33/V35). Qualquer um a faltar = o ecra nao a oferece, a API nao devolve pessoas e o backend recusa o pedido.
+ * O preco inativo e o travao que importa: ter motor nao liga nada.
  */
 @Component
 class PersonPickGate(private val jdbc: JdbcClient, private val provider: VideoProvider) {

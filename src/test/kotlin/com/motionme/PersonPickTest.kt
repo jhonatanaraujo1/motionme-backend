@@ -51,22 +51,23 @@ class PersonPickTest : IntegrationTestBase() {
         ownerJdbc.sql("UPDATE job_prices SET active = :a WHERE job_type = 'CHARACTER_REPLACE'").param("a", active).update()
     }
 
-    private fun template(): UUID {
+    /** [sound] = o som original esta aprovado (V24/V31): so entao a escolha de pessoa e oferecida (nenhum motor tem interruptor de som). */
+    private fun template(sound: Boolean = true): UUID {
         val id = UUID.randomUUID()
         ownerJdbc.sql(
-            """INSERT INTO templates (id, slug, title, category, badge, preview_url, reference_storage_key, duration_seconds, rights_basis, active)
-               VALUES (:id, :s, 'Titulo', 'danca', 'TOP', 'https://cdn.example.test/p.mp4', 'templates/secret-key.mp4', 8, 'Producao propria, contrato 001', true)""",
-        ).param("id", id).param("s", "pp-" + UUID.randomUUID().toString().take(8)).update()
+            """INSERT INTO templates (id, slug, title, category, badge, preview_url, reference_storage_key, duration_seconds, rights_basis, active, keeps_original_sound)
+               VALUES (:id, :s, 'Titulo', 'danca', 'TOP', 'https://cdn.example.test/p.mp4', 'templates/secret-key.mp4', 8, 'Producao propria, contrato 001', true, :snd)""",
+        ).param("id", id).param("s", "pp-" + UUID.randomUUID().toString().take(8)).param("snd", sound).update()
         return id
     }
 
-    private fun person(template: UUID, position: Int, x: Int = 400, y: Int = 600, seconds: Double = 1.5): UUID {
+    private fun person(template: UUID, position: Int, x: Int = 400, y: Int = 600, seconds: Double = 1.5, promptEn: String? = null): UUID {
         val id = UUID.randomUUID()
         ownerJdbc.sql(
-            """INSERT INTO template_people (id, template_id, position, label, thumb_path, point_x, point_y, point_seconds)
-               VALUES (:id, :t, :p, :l, :th, :x, :y, :s)""",
+            """INSERT INTO template_people (id, template_id, position, label, thumb_path, point_x, point_y, point_seconds, prompt_en)
+               VALUES (:id, :t, :p, :l, :th, :x, :y, :s, :pe)""",
         ).param("id", id).param("t", template).param("p", position).param("l", "Pessoa $position")
-            .param("th", "/pessoas/teste-$position.jpg").param("x", x).param("y", y).param("s", seconds).update()
+            .param("th", "/pessoas/teste-$position.jpg").param("x", x).param("y", y).param("s", seconds).param("pe", promptEn).update()
         return id
     }
 
@@ -119,6 +120,17 @@ class PersonPickTest : IntegrationTestBase() {
     }
 
     @Test
+    fun `a trend whose original sound is not approved offers no people and refuses the person`() {
+        provider.personPick = true; setPrice(true)
+        val (u, p) = readyUser()
+        val mute = template(sound = false); val who = person(mute, 1)
+        assertTrue(peopleOf(mute).isEmpty(), "o resultado leva sempre o som do video original: sem som aprovado nao se oferece")
+        assertThrows<BadRequestException> { generation.create(u, CreateJob(JobType.CHARACTER_REPLACE, p, null, mute, null, null, who)) }
+        assertEquals(200, ledger.balance(u).toInt())
+        assertEquals(null, provider.lastRequest)
+    }
+
+    @Test
     fun `a trend with no people in the database stays as it was even with everything on`() {
         provider.personPick = true; setPrice(true)
         assertTrue(peopleOf(template()).isEmpty())
@@ -144,13 +156,25 @@ class PersonPickTest : IntegrationTestBase() {
         val job = generation.create(u, CreateJob(JobType.CHARACTER_REPLACE, p, null, t, null, null, who))
         assertEquals(JobStatus.PROCESSING, job.status)
         assertEquals(JobType.CHARACTER_REPLACE, job.type)
-        assertEquals(200 - 65, ledger.balance(u).toInt())
+        assertEquals(200 - 100, ledger.balance(u).toInt(), "preco marcador do V35 (100 moedas)")
         val req = assertNotNull(provider.lastRequest)
         assertEquals(JobType.CHARACTER_REPLACE, req.jobType)
         assertEquals(412, req.target?.x); assertEquals(655, req.target?.y); assertEquals(1.03, req.target?.seconds)
         assertEquals(8, req.durationSeconds)
         val stored = jdbc.sql("SELECT target_person_id FROM generation_jobs WHERE id = :id").param("id", job.id).query { rs, _ -> rs.getObject(1, UUID::class.java) }.single()
         assertEquals(who, stored)
+    }
+
+    @Test
+    fun `the english description reaches the provider but never the api`() {
+        provider.personPick = true; setPrice(true)
+        val (u, p) = readyUser()
+        val t = template(); person(t, 1, promptEn = "the man in the dark suit on the left")
+        val who = person(t, 2, promptEn = "the man in the t-shirt on the right")
+        generation.create(u, CreateJob(JobType.CHARACTER_REPLACE, p, null, t, null, null, who))
+        assertEquals("the man in the t-shirt on the right", provider.lastRequest?.target?.description)
+        val json = com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules().writeValueAsString(peopleOf(t))
+        assertTrue("t-shirt" !in json && "prompt" !in json, json)
     }
 
     @Test
@@ -216,5 +240,34 @@ class PersonPickTest : IntegrationTestBase() {
         assertThrows<Exception> { jdbc.sql("UPDATE template_people SET point_x = 0 WHERE id = :id").param("id", who).update() }
         assertThrows<Exception> { jdbc.sql("DELETE FROM template_people WHERE id = :id").param("id", who).update() }
         assertThrows<Exception> { jdbc.sql("UPDATE job_prices SET active = true WHERE job_type = 'CHARACTER_REPLACE'").update() }
+    }
+
+    @Autowired lateinit var pricing: com.motionme.service.PricingService
+    @Autowired lateinit var props: com.motionme.config.AppProperties
+
+    @Test
+    fun `the seeded price stays inactive and its placeholder already clears the minimum margin on the measured cost`() {
+        val row = ownerJdbc.sql("SELECT coins, est_provider_cost_cents, active FROM job_prices WHERE job_type = 'CHARACTER_REPLACE'")
+            .query { rs, _ -> Triple(rs.getInt(1), rs.getInt(2), rs.getBoolean(3)) }.single()
+        assertEquals(false, row.third, "o preco so o fundador o liga")
+        assertEquals(215, row.second, "custo medido do H3 Max (10 s a 768P, pior caso do catalogo)")
+        val p = props.pricing
+        val net = pricing.worstNetCentsPerCoin(p.vatRate, p.gatewayFeePct, p.gatewayFeeFixedCents)
+        assertTrue(row.first * net >= row.second * p.minMargin, "ativar este preco nao pode derrubar o PricingGuard no arranque")
+    }
+
+    @Test
+    fun `only the two men of the duo carry a description and every seeded trend keeps its original sound`() {
+        val described = ownerJdbc.sql("SELECT t.slug, p.position FROM template_people p JOIN templates t ON t.id = p.template_id WHERE p.prompt_en IS NOT NULL AND t.slug NOT LIKE 'pp-%' ORDER BY 1, 2")
+            .query { rs, _ -> rs.getString(1) to rs.getInt(2) }.list()
+        assertEquals(listOf("dupla-no-teclado" to 1, "dupla-no-teclado" to 2), described)
+        // So os 11 trends semeados pela V34 (outros testes criam trends proprios, com som desligado, na mesma base).
+        val seeded = listOf(
+            "chegada-ao-evento", "dupla-no-teclado", "detido-com-estilo", "cantor-e-o-rato", "pontape-de-bicicleta", "vira-e-olha",
+            "neon-sem-cortes", "reencontro", "postal-da-falesia", "danca-da-consoada", "onda-de-ombros",
+        )
+        val muted = ownerJdbc.sql("SELECT DISTINCT t.slug FROM template_people p JOIN templates t ON t.id = p.template_id WHERE t.slug IN (:s) AND NOT t.keeps_original_sound")
+            .param("s", seeded).query { rs, _ -> rs.getString(1) }.list()
+        assertEquals(emptyList(), muted, "trends com pessoas mas sem som aprovado ficam sem a escolha (o motor mantem sempre o som)")
     }
 }

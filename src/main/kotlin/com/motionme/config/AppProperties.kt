@@ -22,6 +22,7 @@ data class AppProperties(
     val fal: Fal = Fal(),
     val watermark: Watermark = Watermark(),
     val magicHour: MagicHour = MagicHour(),
+    val personPick: PersonPick = PersonPick(),
     /** Segredo partilhado com o BFF (Vercel) para assinar o IP do cliente. Vazio = confia so no remoteAddr. >= 32 chars. */
     val bffSharedSecret: String = "",
     /** Nome comercial mostrado em emails e nomes de ficheiro (APP_BRAND_NAME). Mudar a marca = mudar so esta variavel. */
@@ -55,8 +56,25 @@ data class AppProperties(
         val standardModel: String = "fal-ai/kling-video/v2.6/standard/motion-control",
         /** Troca de pessoa no video do trend (modo "No video do trend"). */
         val swapModel: String = "fal-ai/pixverse/swap",
+        /**
+         * Escolha da pessoa do video (CHARACTER_REPLACE): MiniMax H3 Max Recast. Teste real 20/12/2026 com a selfie do fundador:
+         * cara muito proxima, 104 s, 21,56 unidades x 0,05 US$ = ~1,08 US$ para 5 s a 768P (~0,22 US$/s). Mantem o som do
+         * video original (o endpoint nao tem interruptor de som).
+         */
+        val recastModel: String = "minimax/h3-max/recast",
+        /** 768P (medido) ou 1080P (o guia da fal mostra ~0,58 US$/s: ~2,7x mais caro). */
+        val recastResolution: String = "768P",
         val maxSubmitsPerHour: Int = 10,
+        /** So muda nos testes (servidor local falso). O provider recusa tudo o que nao seja https ou 127.0.0.1: a chave segue neste destino. */
+        val baseUrl: String = "https://queue.fal.run",
     )
+    /**
+     * Quem faz a "escolha de pessoa" (CHARACTER_REPLACE): FAL (H3 Max Recast, defeito: mesma conta e chave do resto),
+     * MAGICHOUR (so se houver MAGICHOUR_API_KEY) ou OFF (interruptor de seguranca: desliga tudo, sem tocar no preco).
+     */
+    data class PersonPick(val engine: Engine = Engine.FAL) {
+        enum class Engine { FAL, MAGICHOUR, OFF }
+    }
     /**
      * Marca "MotionMe" queimada no video (WATERMARK_MODE). ALL = em todos os videos (pedido do fundador, 20/12/2026);
      * PREVIEW = so na previa gratis; OFF = em nenhum. Mudar so afeta jobs NOVOS: a decisao fica gravada no job.

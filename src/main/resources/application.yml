@@ -51,7 +51,11 @@ app:
     model: ${FAL_MODEL:fal-ai/kling-video/v2.6/pro/motion-control}
     standard-model: ${FAL_STANDARD_MODEL:fal-ai/kling-video/v2.6/standard/motion-control}
     swap-model: ${FAL_SWAP_MODEL:fal-ai/pixverse/swap}
+    recast-model: ${FAL_RECAST_MODEL:minimax/h3-max/recast}
+    recast-resolution: ${FAL_RECAST_RESOLUTION:768P}
     max-submits-per-hour: ${FAL_MAX_SUBMITS_PER_HOUR:10}
+  person-pick:
+    engine: ${PERSON_PICK_ENGINE:FAL}
   watermark:
     mode: ${WATERMARK_MODE:ALL}
   magic-hour:

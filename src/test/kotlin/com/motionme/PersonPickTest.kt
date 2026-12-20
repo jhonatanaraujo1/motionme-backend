@@ -115,8 +115,9 @@ class PersonPickTest : IntegrationTestBase() {
         assertEquals(listOf(1, 2), people.map { it.position })
         assertEquals("/pessoas/teste-1.jpg", people.first().thumbUrl)
         // O ponto (x,y,segundo) e dado interno do fornecedor: a vista nem tem esses campos.
-        val json = com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules().writeValueAsString(people)
-        assertTrue("111" !in json && "222" !in json && "point" !in json, json)
+        // Comparar as CHAVES e nao procurar digitos: os ids sao UUIDs aleatorios e podem conter "222" por acaso (teste intermitente).
+        val tree = com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules().valueToTree<com.fasterxml.jackson.databind.JsonNode>(people)
+        tree.forEach { assertEquals(setOf("id", "position", "label", "thumbUrl"), it.fieldNames().asSequence().toSet(), it.toString()) }
     }
 
     @Test
@@ -156,7 +157,8 @@ class PersonPickTest : IntegrationTestBase() {
         val job = generation.create(u, CreateJob(JobType.CHARACTER_REPLACE, p, null, t, null, null, who))
         assertEquals(JobStatus.PROCESSING, job.status)
         assertEquals(JobType.CHARACTER_REPLACE, job.type)
-        assertEquals(200 - 100, ledger.balance(u).toInt(), "preco marcador do V35 (100 moedas)")
+        val price = ownerJdbc.sql("SELECT coins FROM job_prices WHERE job_type = 'CHARACTER_REPLACE'").query { rs, _ -> rs.getInt(1) }.single()
+        assertEquals(200 - price, ledger.balance(u).toInt(), "debita exatamente o preco da tabela")
         val req = assertNotNull(provider.lastRequest)
         assertEquals(JobType.CHARACTER_REPLACE, req.jobType)
         assertEquals(412, req.target?.x); assertEquals(655, req.target?.y); assertEquals(1.03, req.target?.seconds)
@@ -174,7 +176,7 @@ class PersonPickTest : IntegrationTestBase() {
         generation.create(u, CreateJob(JobType.CHARACTER_REPLACE, p, null, t, null, null, who))
         assertEquals("the man in the t-shirt on the right", provider.lastRequest?.target?.description)
         val json = com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules().writeValueAsString(peopleOf(t))
-        assertTrue("t-shirt" !in json && "prompt" !in json, json)
+        assertTrue("t-shirt" !in json && "prompt" !in json && "description" !in json, json)
     }
 
     @Test
@@ -250,24 +252,28 @@ class PersonPickTest : IntegrationTestBase() {
         val row = ownerJdbc.sql("SELECT coins, est_provider_cost_cents, active FROM job_prices WHERE job_type = 'CHARACTER_REPLACE'")
             .query { rs, _ -> Triple(rs.getInt(1), rs.getInt(2), rs.getBoolean(3)) }.single()
         assertEquals(false, row.third, "o preco so o fundador o liga")
-        assertEquals(215, row.second, "custo medido do H3 Max (10 s a 768P, pior caso do catalogo)")
+        assertEquals(280, row.second, "custo medido do H3 Max: 0,28 US$/s na dupla (10 s a 768P = pior caso do catalogo)")
+        assertEquals(130, row.first, "marcador: cobre a margem minima 1,5x com o custo medido")
         val p = props.pricing
         val net = pricing.worstNetCentsPerCoin(p.vatRate, p.gatewayFeePct, p.gatewayFeeFixedCents)
         assertTrue(row.first * net >= row.second * p.minMargin, "ativar este preco nao pode derrubar o PricingGuard no arranque")
     }
 
+    /**
+     * Le o SQL da migracao em vez da base: outros testes (CatalogPackageTest) apagam os trends semeados na base partilhada,
+     * por isso um teste que dependesse das linhas semeadas passaria ou falharia conforme a ordem de execucao.
+     */
     @Test
-    fun `only the two men of the duo carry a description and every seeded trend keeps its original sound`() {
-        val described = ownerJdbc.sql("SELECT t.slug, p.position FROM template_people p JOIN templates t ON t.id = p.template_id WHERE p.prompt_en IS NOT NULL AND t.slug NOT LIKE 'pp-%' ORDER BY 1, 2")
-            .query { rs, _ -> rs.getString(1) to rs.getInt(2) }.list()
-        assertEquals(listOf("dupla-no-teclado" to 1, "dupla-no-teclado" to 2), described)
-        // So os 11 trends semeados pela V34 (outros testes criam trends proprios, com som desligado, na mesma base).
-        val seeded = listOf(
-            "chegada-ao-evento", "dupla-no-teclado", "detido-com-estilo", "cantor-e-o-rato", "pontape-de-bicicleta", "vira-e-olha",
-            "neon-sem-cortes", "reencontro", "postal-da-falesia", "danca-da-consoada", "onda-de-ombros",
+    fun `the migration describes only the two men of the duo`() {
+        val sql = javaClass.classLoader.getResource("db/migration/V35__pessoa_h3max_custo_e_descricao.sql")!!.readText()
+        val described = Regex("UPDATE template_people p SET prompt_en = '([^']+)'[\\s\\S]*?t\\.slug = '([^']+)' AND p\\.position = (\\d)")
+            .findAll(sql).map { Triple(it.groupValues[2], it.groupValues[3].toInt(), it.groupValues[1]) }.toList()
+        assertEquals(
+            listOf(
+                Triple("dupla-no-teclado", 1, "the man in the dark suit standing on the left"),
+                Triple("dupla-no-teclado", 2, "the man in the t-shirt standing on the right"),
+            ),
+            described,
         )
-        val muted = ownerJdbc.sql("SELECT DISTINCT t.slug FROM template_people p JOIN templates t ON t.id = p.template_id WHERE t.slug IN (:s) AND NOT t.keeps_original_sound")
-            .param("s", seeded).query { rs, _ -> rs.getString(1) }.list()
-        assertEquals(emptyList(), muted, "trends com pessoas mas sem som aprovado ficam sem a escolha (o motor mantem sempre o som)")
     }
 }

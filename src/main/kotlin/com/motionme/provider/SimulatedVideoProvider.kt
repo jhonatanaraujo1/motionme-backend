@@ -13,6 +13,8 @@ class SimulatedVideoProvider : VideoProvider {
     override val name = "simulated"
     /** Em desenvolvimento a escolha de pessoa pode ser vista no ecra (continua a precisar do preco ativo na base de dados). */
     override val supportsPersonPick = true
+    /** Como o motor real (H3 Max): uma foto por pessoa, ate 4. */
+    override val maxPersonReplacements = 4
     private val submitted = ConcurrentHashMap<String, Instant>()
 
     override fun submit(request: ProviderRequest): String {

@@ -90,4 +90,35 @@ class FalRequestBodiesTest {
         val request = req(JobType.CHARACTER_REPLACE).copy(target = PersonTarget(1, 2, 0.5, "  "))
         assertFalse(FalRequestBodies.recast(request, "768P").containsKey("prompt"))
     }
+
+    private fun two(descA: String?, descB: String?, inTrend: Int?) = req(JobType.CHARACTER_REPLACE).copy(
+        replacements = listOf(
+            PersonReplacement("https://p.test/left", PersonTarget(1, 2, 0.5, descA, 1)),
+            PersonReplacement("https://p.test/right", PersonTarget(3, 4, 0.5, descB, 2)),
+        ),
+        peopleInTrend = inTrend,
+    )
+
+    @Test
+    fun `two people send two photos in video order and say who becomes whom`() {
+        val body = FalRequestBodies.recast(two("the man in the suit on the left", "the man in the t-shirt on the right", 2), "768P")
+        assertEquals(listOf("https://p.test/left", "https://p.test/right"), body["reference_image_urls"])
+        val prompt = body["prompt"] as String
+        assertTrue("the man in the suit on the left with the person in reference image 1" in prompt, prompt)
+        assertTrue("the man in the t-shirt on the right with the person in reference image 2" in prompt, prompt)
+        assertFalse("Keep every other person" in prompt, "todos foram trocados: nao sobra ninguem para manter")
+    }
+
+    @Test
+    fun `fewer replaced than in the video keeps the rest, and an unknown count keeps them too`() {
+        assertTrue("Keep every other person" in (FalRequestBodies.recast(two("a man", "b man", 3), "768P")["prompt"] as String))
+        assertTrue("Keep every other person" in (FalRequestBodies.recast(two("a man", "b man", null), "768P")["prompt"] as String))
+    }
+
+    @Test
+    fun `with any person undescribed there is no text and the model uses its left to right default`() {
+        val body = FalRequestBodies.recast(two("the man on the left", null, 2), "768P")
+        assertFalse(body.containsKey("prompt"))
+        assertEquals(2, (body["reference_image_urls"] as List<*>).size)
+    }
 }

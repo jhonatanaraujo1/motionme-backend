@@ -141,7 +141,8 @@ class JobWorker(
             """SELECT id, storage_key FROM assets a WHERE purged_at IS NULL AND (created_at < now() - make_interval(days => :d)
                  OR EXISTS (SELECT 1 FROM users u WHERE u.id = a.user_id AND u.deleted_at IS NOT NULL))
                AND NOT EXISTS (SELECT 1 FROM generation_jobs j WHERE j.status IN ('PENDING','PROCESSING')
-                               AND (j.photo_asset_id = a.id OR j.reference_video_asset_id = a.id))
+                               AND (j.photo_asset_id = a.id OR j.reference_video_asset_id = a.id
+                                    OR EXISTS (SELECT 1 FROM job_person_photos pp WHERE pp.job_id = j.id AND pp.photo_asset_id = a.id)))
                ORDER BY created_at LIMIT 100""",
         ).param("d", props.upload.retentionDays.coerceIn(1, 365).toInt()).query { rs, _ -> rs.getObject(1, UUID::class.java) to rs.getString(2) }.list()
         var n = 0

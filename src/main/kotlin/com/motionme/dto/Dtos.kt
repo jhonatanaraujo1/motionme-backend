@@ -48,9 +48,13 @@ data class CreateGenerationRequest(
     val templateId: UUID?,
     @field:Size(max = 500) val sceneryPrompt: String?,
     @field:Size(max = 2000) val script: String?,
-    /** Pessoa do video do trend a substituir (so CHARACTER_REPLACE). */
+    /** Pessoa do video do trend a substituir (so CHARACTER_REPLACE). Par 1: leva a foto de [photoAssetId]. */
     val targetPersonId: UUID? = null,
+    /** Outras pessoas do mesmo video, cada uma com a sua foto (so CHARACTER_REPLACE; a dupla tem 2 fotos). */
+    @field:Size(max = 3) @field:jakarta.validation.Valid val morePeople: List<PersonPhotoRequest>? = null,
 )
+
+data class PersonPhotoRequest(@field:NotNull val personId: UUID?, @field:NotNull val photoAssetId: UUID?)
 
 data class CreatePreviewRequest(
     @field:NotNull val photoAssetId: UUID?,

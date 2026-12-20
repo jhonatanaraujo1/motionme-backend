@@ -21,6 +21,8 @@ data class TemplateView(
     val landscapePreview: Boolean = false,
     /** Quem aparece no video e pode ser substituido. Vazio = o cliente nao escolhe (ou a escolha esta desligada). */
     val people: List<PersonView> = emptyList(),
+    /** Quantas dessas pessoas o cliente pode trocar de uma vez, cada uma com a sua foto. 0 = sem escolha de pessoa. */
+    val maxPeople: Int = 0,
 )
 
 /** Uma pessoa do video do trend. So o necessario para o ecra: o ponto usado pelo fornecedor nunca sai pela API. */
@@ -67,7 +69,8 @@ class TemplateService(private val jdbc: JdbcClient, private val personPick: Pers
             .param("ids", templates.map { it.id })
             .query { rs, _ -> rs.getObject(2, UUID::class.java) to PersonView(rs.getObject(1, UUID::class.java), rs.getInt(3), rs.getString(4), rs.getString(5)) }
             .list().groupBy({ it.first }, { it.second })
-        return templates.map { t -> byTemplate[t.id]?.let { t.copy(people = it) } ?: t }
+        val max = personPick.maxPeople()
+        return templates.map { t -> byTemplate[t.id]?.let { t.copy(people = it, maxPeople = minOf(it.size, max)) } ?: t }
     }
 
     /**
@@ -76,11 +79,15 @@ class TemplateService(private val jdbc: JdbcClient, private val personPick: Pers
      */
     fun target(templateId: UUID, personId: UUID): com.motionme.provider.PersonTarget? =
         jdbc.sql(
-            """SELECT p.point_x, p.point_y, p.point_seconds, p.prompt_en
+            """SELECT p.point_x, p.point_y, p.point_seconds, p.prompt_en, p.position
                FROM template_people p JOIN templates t ON t.id = p.template_id
                WHERE p.id = :p AND p.template_id = :t AND t.keeps_original_sound""",
         ).param("p", personId).param("t", templateId)
-            .query { rs, _ -> com.motionme.provider.PersonTarget(rs.getInt(1), rs.getInt(2), rs.getDouble(3), rs.getString(4)) }.optional().orElse(null)
+            .query { rs, _ -> com.motionme.provider.PersonTarget(rs.getInt(1), rs.getInt(2), rs.getDouble(3), rs.getString(4), rs.getInt(5)) }.optional().orElse(null)
+
+    /** Quantas pessoas tem o video deste trend (para o texto ao fornecedor dizer se sobram pessoas que ficam como estao). */
+    fun peopleCount(templateId: UUID): Int =
+        jdbc.sql("SELECT count(*) FROM template_people WHERE template_id = :t").param("t", templateId).query { rs, _ -> rs.getInt(1) }.single()
 
     /** Template inativo ou inexistente => 404 (mesmo erro para os dois: nao revela o catalogo oculto). */
     fun requireActive(id: UUID): TemplateRef =

@@ -210,4 +210,33 @@ class FalRecastProviderTest {
         assertThrows<IllegalArgumentException> { provider(baseUrl = "ftp://queue.fal.run") }
         provider(baseUrl = "https://queue.fal.run")
     }
+
+    private fun many(n: Int) = ProviderRequest(
+        UUID.randomUUID(), JobType.CHARACTER_REPLACE, "https://bucket.test/p1.jpg", "https://bucket.test/trend.mp4", null, null,
+        target = PersonTarget(1, 1, 1.0, "man $n"), durationSeconds = 8,
+        replacements = (1..n).map { PersonReplacement("https://bucket.test/p$it.jpg", PersonTarget(1, 1, 1.0, "the man number $it", it)) },
+        peopleInTrend = n,
+    )
+
+    @Test
+    fun `two people go as two reference photos in one single paid request`() {
+        provider().submit(many(2))
+        val post = seen.single { it.method == "POST" }
+        assertTrue("\"reference_image_urls\":[\"https://bucket.test/p1.jpg\",\"https://bucket.test/p2.jpg\"]" in post.body, post.body)
+        assertTrue("reference image 1" in post.body && "reference image 2" in post.body, post.body)
+    }
+
+    @Test
+    fun `more than four people is refused before anything is sent or counted`() {
+        val p = provider(cap = 1)
+        assertThrows<IllegalStateException> { p.submit(many(5)) }
+        assertTrue(seen.isEmpty())
+        assertEquals("rc:abc-123", p.submit(many(4)))
+    }
+
+    @Test
+    fun `the number of people a provider takes depends on the engine`() {
+        assertEquals(4, provider().maxPersonReplacements)
+        assertEquals(1, provider(engine = AppProperties.PersonPick.Engine.MAGICHOUR).maxPersonReplacements)
+    }
 }

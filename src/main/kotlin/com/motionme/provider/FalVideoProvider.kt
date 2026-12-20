@@ -43,6 +43,9 @@ class FalVideoProvider(props: AppProperties, private val magicHour: ObjectProvid
             AppProperties.PersonPick.Engine.MAGICHOUR -> magicHour.ifAvailable != null
             AppProperties.PersonPick.Engine.OFF -> false
         }
+    /** O H3 Max aceita ate 4 fotos de referencia (uma por pessoa nova); a Magic Hour troca uma de cada vez. */
+    override val maxPersonReplacements: Int
+        get() = if (engine == AppProperties.PersonPick.Engine.FAL) RECAST_MAX_PEOPLE else 1
     private val model = cfg.model.trim('/')
     private val swapModel = cfg.swapModel.trim('/')
     private val standardModel = cfg.standardModel.trim('/')
@@ -84,6 +87,7 @@ class FalVideoProvider(props: AppProperties, private val magicHour: ObjectProvid
             return when (engine) {
                 AppProperties.PersonPick.Engine.FAL -> submitRecast(request)
                 AppProperties.PersonPick.Engine.MAGICHOUR -> {
+                    check(request.people().size <= 1) { "Magic Hour replaces one person at a time" }
                     val mh = magicHour.ifAvailable ?: throw IllegalStateException("person pick is not available (no MAGICHOUR_API_KEY)")
                     MAGICHOUR_PREFIX + mh.submit(request)
                 }
@@ -123,6 +127,7 @@ class FalVideoProvider(props: AppProperties, private val magicHour: ObjectProvid
     /** "Escolha da pessoa": H3 Max Recast (uma foto, o som do video original fica sempre). O endpoint pede 5 a 30 s. */
     private fun submitRecast(request: ProviderRequest): String {
         val seconds = requireRecastDuration(request)
+        val count = request.people().size.coerceAtLeast(1)
         val body = FalRequestBodies.recast(request, cfg.recastResolution)
         val resp = try {
             client.post().uri("/$recastModel").contentType(MediaType.APPLICATION_JSON).body(body).retrieve().body(Map::class.java)
@@ -132,13 +137,15 @@ class FalVideoProvider(props: AppProperties, private val magicHour: ObjectProvid
         }
         val id = resp?.get("request_id") as? String ?: throw IllegalStateException("fal returned no request_id")
         require(id.length <= 100 && id.all { it.isLetterOrDigit() || it == '-' }) { "unexpected fal request_id" }
-        log.info("event=fal_submit_recast job={} request={} resolution={} seconds={}", request.jobId, id, cfg.recastResolution, seconds)
+        log.info("event=fal_submit_recast job={} request={} resolution={} seconds={} people={}", request.jobId, id, cfg.recastResolution, seconds, count)
         return RECAST_PREFIX + id
     }
 
     private fun requireRecastDuration(request: ProviderRequest): Int {
         val seconds = request.durationSeconds
         check(seconds != null && seconds in RECAST_MIN_SECONDS..RECAST_MAX_SECONDS) { "recast needs a $RECAST_MIN_SECONDS-$RECAST_MAX_SECONDS s video (got $seconds)" }
+        val count = request.people().size
+        check(count in 1..RECAST_MAX_PEOPLE) { "recast takes 1-$RECAST_MAX_PEOPLE people (got $count)" }
         return seconds
     }
 
@@ -188,6 +195,7 @@ class FalVideoProvider(props: AppProperties, private val magicHour: ObjectProvid
         const val MAGICHOUR_PREFIX = "mh:"
         const val RECAST_MIN_SECONDS = 5
         const val RECAST_MAX_SECONDS = 30
+        const val RECAST_MAX_PEOPLE = 4
         val RECAST_RESOLUTIONS = setOf("768P", "1080P")
     }
 

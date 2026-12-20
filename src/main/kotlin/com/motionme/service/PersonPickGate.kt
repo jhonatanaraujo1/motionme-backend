@@ -12,6 +12,9 @@ import org.springframework.stereotype.Component
  */
 @Component
 class PersonPickGate(private val jdbc: JdbcClient, private val provider: VideoProvider) {
+    /** Quantas pessoas do mesmo video o motor ligado troca de uma vez (cada uma com a sua foto). */
+    fun maxPeople(): Int = provider.maxPersonReplacements
+
     fun enabled(): Boolean =
         provider.supportsPersonPick &&
             jdbc.sql("SELECT 1 FROM job_prices WHERE job_type = 'CHARACTER_REPLACE' AND active").query().listOfRows().isNotEmpty()

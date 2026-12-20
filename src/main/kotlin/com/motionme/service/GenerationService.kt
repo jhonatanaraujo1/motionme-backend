@@ -7,6 +7,7 @@ import com.motionme.domain.JobType
 import com.motionme.domain.LedgerKind
 import com.motionme.exception.BadRequestException
 import com.motionme.exception.NotFoundException
+import com.motionme.provider.PersonReplacement
 import com.motionme.provider.ProviderRequest
 import com.motionme.provider.VideoProvider
 import com.motionme.storage.ObjectStorage
@@ -19,6 +20,9 @@ import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
+/** Uma pessoa do video do trend e a foto do cliente que fica no lugar dela. */
+data class PersonPhoto(val personId: UUID, val photoAssetId: UUID)
+
 data class CreateJob(
     val type: JobType,
     val photoAssetId: UUID,
@@ -26,8 +30,10 @@ data class CreateJob(
     val templateId: UUID?,
     val sceneryPrompt: String?,
     val script: String?,
-    /** Qual pessoa do video do trend passa a ser o cliente (so CHARACTER_REPLACE). */
+    /** Qual pessoa do video do trend passa a ser o cliente (so CHARACTER_REPLACE). Par 1: leva a foto [photoAssetId]. */
     val targetPersonId: UUID? = null,
+    /** As OUTRAS pessoas do mesmo video, cada uma com a sua foto (so CHARACTER_REPLACE). Quem nao aparece fica como no original. */
+    val morePeople: List<PersonPhoto> = emptyList(),
 )
 
 data class JobView(
@@ -90,8 +96,8 @@ class GenerationService(
                 if (!personPick.enabled()) throw BadRequestException("Choosing the person is not available right now", "PERSON_PICK_NOT_AVAILABLE")
             }
         }
-        if (req.type != JobType.CHARACTER_REPLACE && req.targetPersonId != null) {
-            throw BadRequestException("targetPersonId is only allowed for CHARACTER_REPLACE")
+        if (req.type != JobType.CHARACTER_REPLACE && (req.targetPersonId != null || req.morePeople.isNotEmpty())) {
+            throw BadRequestException("targetPersonId and morePeople are only allowed for CHARACTER_REPLACE")
         }
         // Exatamente UMA fonte de movimento: template do catalogo (fluxo principal) OU video proprio do usuario.
         if ((req.templateId == null) == (req.referenceVideoAssetId == null)) {
@@ -103,10 +109,16 @@ class GenerationService(
         }
         val template = req.templateId?.let { templates.requireActive(it) }
         val videoKey = template?.referenceStorageKey ?: assetKey(userId, req.referenceVideoAssetId!!, AssetKind.REFERENCE_VIDEO)
-        // Pessoa escolhida: tem de ser DESTE trend (uma de outro trend = pedido invalido, nada e debitado).
-        val target = if (req.type == JobType.CHARACTER_REPLACE) {
-            templates.target(req.templateId!!, req.targetPersonId!!) ?: throw BadRequestException("Unknown person for this trend", "PERSON_NOT_FOUND")
-        } else null
+        // Pessoas escolhidas, cada uma com a sua foto: tem de ser DESTE trend e de fotos DESTE utilizador (pedido invalido =
+        // nada e debitado). Ficam por ordem da posicao no video (esquerda -> direita), que e a ordem das fotos ao fornecedor.
+        val pairs = if (req.type == JobType.CHARACTER_REPLACE) listOf(PersonPhoto(req.targetPersonId!!, req.photoAssetId)) + req.morePeople else emptyList()
+        if (pairs.map { it.personId }.toSet().size != pairs.size) throw BadRequestException("Each person can only be replaced once", "PERSON_DUPLICATED")
+        if (pairs.size > provider.maxPersonReplacements) throw BadRequestException("Too many people for this video", "TOO_MANY_PEOPLE")
+        val chosen = pairs.map { pp ->
+            val t = templates.target(req.templateId!!, pp.personId) ?: throw BadRequestException("Unknown person for this trend", "PERSON_NOT_FOUND")
+            Triple(pp, t, assetKey(userId, pp.photoAssetId, AssetKind.PHOTO))
+        }.sortedBy { it.second.position }
+        val target = chosen.firstOrNull { it.first.personId == req.targetPersonId }?.second
         // Som: so o de um template curado e aprovado (producao propria). O video de referencia do utilizador nunca o mantem.
         val keepSound = template?.keepsOriginalSound == true
         val quote = pricing.quote(req.type, scenery != null)
@@ -124,6 +136,10 @@ class GenerationService(
             ).param("id", jobId).param("u", userId).param("t", req.type.name).param("p", req.photoAssetId)
                 .param("v", req.referenceVideoAssetId).param("tpl", req.templateId).param("s", scenery).param("sc", script)
                 .param("c", quote.totalCoins).param("wm", watermark).param("tp", req.targetPersonId).update()
+            chosen.forEach { (pp, _, _) ->
+                jdbc.sql("INSERT INTO job_person_photos (job_id, person_id, photo_asset_id) VALUES (:j, :p, :a)")
+                    .param("j", jobId).param("p", pp.personId).param("a", pp.photoAssetId).update()
+            }
         }
 
         // Chamada externa FORA da transacao. Falhou => estorna. Crash aqui => JobWorker estorna por timeout.
@@ -133,6 +149,8 @@ class GenerationService(
                 ProviderRequest(
                     jobId, req.type, storage.presignGet(photoKey, ttl), storage.presignGet(videoKey, ttl), scenery, script, keepSound,
                     target = target, durationSeconds = template?.durationSeconds,
+                    replacements = chosen.map { (_, t, key) -> PersonReplacement(storage.presignGet(key, ttl), t) },
+                    peopleInTrend = if (chosen.isEmpty()) null else templates.peopleCount(req.templateId!!),
                 ),
             )
             jdbc.sql(

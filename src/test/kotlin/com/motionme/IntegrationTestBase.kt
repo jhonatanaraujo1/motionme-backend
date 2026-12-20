@@ -24,6 +24,9 @@ class FakeVideoProvider : VideoProvider {
     /** Liga a "escolha de pessoa" (CHARACTER_REPLACE) neste provedor de teste. */
     @Volatile var personPick = false
     override val supportsPersonPick: Boolean get() = personPick
+    /** Quantas pessoas o provedor de teste troca de uma vez (os testes baixam para 1 para provar o limite). */
+    @Volatile var maxPeople = 4
+    override val maxPersonReplacements: Int get() = maxPeople
     @Volatile var status: ProviderStatus = ProviderStatus.Processing
     /** Ultimo pedido recebido, para os testes verificarem o que seguiria para o provedor real. */
     @Volatile var lastRequest: ProviderRequest? = null

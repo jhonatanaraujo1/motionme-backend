@@ -7,6 +7,7 @@ import com.motionme.exception.BadRequestException
 import com.motionme.provider.ProviderStatus
 import com.motionme.service.ConsentService
 import com.motionme.service.CreateJob
+import com.motionme.service.PersonPhoto
 import com.motionme.service.GenerationService
 import com.motionme.service.LedgerService
 import com.motionme.service.TemplateService
@@ -30,9 +31,11 @@ class PersonPickTest : IntegrationTestBase() {
     @Autowired lateinit var consent: ConsentService
     @Autowired lateinit var templates: TemplateService
     @Autowired lateinit var provider: FakeVideoProvider
+    @Autowired lateinit var worker: com.motionme.service.JobWorker
 
     @BeforeEach
     fun reset() {
+        provider.maxPeople = 4
         provider.failSubmit = false
         provider.personPick = false
         provider.status = ProviderStatus.Processing
@@ -82,7 +85,13 @@ class PersonPickTest : IntegrationTestBase() {
         return u to photo
     }
 
+    private fun photoOf(user: UUID): UUID = UUID.randomUUID().also { id ->
+        jdbc.sql("INSERT INTO assets (id, user_id, kind, storage_key, content_type, size_bytes, sha256) VALUES (:id, :u, :k, :key, 'image/png', 10, :h)")
+            .param("id", id).param("u", user).param("k", AssetKind.PHOTO.name).param("key", "users/$user/$id.bin").param("h", "0".repeat(64)).update()
+    }
+
     private fun peopleOf(template: UUID) = templates.list(null, 100).first { it.id == template }.people
+    private fun maxPeopleOf(template: UUID) = templates.list(null, 100).first { it.id == template }.maxPeople
 
     // ---------- desligado por defeito ----------
 
@@ -113,6 +122,10 @@ class PersonPickTest : IntegrationTestBase() {
         val people = peopleOf(t)
         assertEquals(listOf(b, a), people.map { it.id })
         assertEquals(listOf(1, 2), people.map { it.position })
+        assertEquals(2, maxPeopleOf(t), "o ecra sabe quantas fotos o motor aceita")
+        provider.maxPeople = 1
+        assertEquals(1, maxPeopleOf(t), "um motor que troca uma pessoa de cada vez: o ecra deixa escolher so uma")
+        provider.maxPeople = 4
         assertEquals("/pessoas/teste-1.jpg", people.first().thumbUrl)
         // O ponto (x,y,segundo) e dado interno do fornecedor: a vista nem tem esses campos.
         // Comparar as CHAVES e nao procurar digitos: os ids sao UUIDs aleatorios e podem conter "222" por acaso (teste intermitente).
@@ -177,6 +190,103 @@ class PersonPickTest : IntegrationTestBase() {
         assertEquals("the man in the t-shirt on the right", provider.lastRequest?.target?.description)
         val json = com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules().writeValueAsString(peopleOf(t))
         assertTrue("t-shirt" !in json && "prompt" !in json && "description" !in json, json)
+    }
+
+    // ---------- uma foto por pessoa ----------
+
+    @Test
+    fun `each person of the duo gets its own photo, in video order, for the price of one video`() {
+        provider.personPick = true; setPrice(true)
+        val (u, photo1) = readyUser()
+        val photo2 = photoOf(u)
+        val t = template()
+        val right = person(t, 2, promptEn = "the man in the t-shirt on the right")
+        val left = person(t, 1, promptEn = "the man in the suit on the left")
+        // O cliente da a foto 1 a pessoa da DIREITA e a foto 2 a da esquerda: a ordem enviada segue a posicao no video, nao a do pedido.
+        val job = generation.create(u, CreateJob(JobType.CHARACTER_REPLACE, photo1, null, t, null, null, right, listOf(PersonPhoto(left, photo2))))
+        val price = ownerJdbc.sql("SELECT coins FROM job_prices WHERE job_type = 'CHARACTER_REPLACE'").query { rs, _ -> rs.getInt(1) }.single()
+        assertEquals(200 - price, ledger.balance(u).toInt(), "um so debito, seja qual for o numero de fotos")
+        val req = assertNotNull(provider.lastRequest)
+        val people = req.people()
+        assertEquals(2, people.size)
+        assertEquals(listOf(1, 2), people.map { it.target.position }, "esquerda -> direita")
+        assertEquals(listOf("the man in the suit on the left", "the man in the t-shirt on the right"), people.map { it.target.description })
+        assertTrue(people[0].photoUrl.contains(photo2.toString()) && people[1].photoUrl.contains(photo1.toString()), people.toString())
+        assertEquals(2, req.peopleInTrend)
+        val rows = jdbc.sql("SELECT person_id, photo_asset_id FROM job_person_photos WHERE job_id = :j").param("j", job.id)
+            .query { rs, _ -> rs.getObject(1, UUID::class.java) to rs.getObject(2, UUID::class.java) }.list().toMap()
+        assertEquals(mapOf(right to photo1, left to photo2), rows)
+        val primary = jdbc.sql("SELECT photo_asset_id, target_person_id FROM generation_jobs WHERE id = :id").param("id", job.id)
+            .query { rs, _ -> rs.getObject(1, UUID::class.java) to rs.getObject(2, UUID::class.java) }.single()
+        assertEquals(photo1 to right, primary, "as colunas antigas guardam o primeiro par do pedido")
+    }
+
+    @Test
+    fun `only one of two people replaced keeps the other, and the provider is told`() {
+        provider.personPick = true; setPrice(true)
+        val (u, p) = readyUser()
+        val t = template(); person(t, 1); val right = person(t, 2)
+        generation.create(u, CreateJob(JobType.CHARACTER_REPLACE, p, null, t, null, null, right))
+        val req = assertNotNull(provider.lastRequest)
+        assertEquals(1, req.people().size)
+        assertEquals(2, req.peopleInTrend)
+    }
+
+    @Test
+    fun `the same person twice, or more people than the provider takes, is refused and nothing is charged`() {
+        provider.personPick = true; setPrice(true)
+        val (u, p) = readyUser(); val p2 = photoOf(u)
+        val t = template(); val a = person(t, 1); val b = person(t, 2)
+        assertThrows<BadRequestException> { generation.create(u, CreateJob(JobType.CHARACTER_REPLACE, p, null, t, null, null, a, listOf(PersonPhoto(a, p2)))) }
+        provider.maxPeople = 1
+        assertThrows<BadRequestException> { generation.create(u, CreateJob(JobType.CHARACTER_REPLACE, p, null, t, null, null, a, listOf(PersonPhoto(b, p2)))) }
+        assertEquals(200, ledger.balance(u).toInt())
+        assertEquals(null, provider.lastRequest)
+    }
+
+    @Test
+    fun `a second photo of another user, or a second person of another trend, is refused`() {
+        provider.personPick = true; setPrice(true)
+        val (u, p) = readyUser(); val (other, otherPhoto) = readyUser()
+        val t = template(); val a = person(t, 1); val b = person(t, 2)
+        val foreignTrend = template(); val c = person(foreignTrend, 1)
+        assertThrows<com.motionme.exception.NotFoundException> { generation.create(u, CreateJob(JobType.CHARACTER_REPLACE, p, null, t, null, null, a, listOf(PersonPhoto(b, otherPhoto)))) }
+        assertThrows<BadRequestException> { generation.create(u, CreateJob(JobType.CHARACTER_REPLACE, p, null, t, null, null, a, listOf(PersonPhoto(c, photoOf(u))))) }
+        assertEquals(200, ledger.balance(u).toInt())
+        assertEquals(200, ledger.balance(other).toInt())
+        assertEquals(null, provider.lastRequest)
+    }
+
+    @Test
+    fun `more people are only allowed for a character replace`() {
+        provider.personPick = true; setPrice(true)
+        val (u, p) = readyUser()
+        val t = template(); val a = person(t, 1)
+        assertThrows<BadRequestException> { generation.create(u, CreateJob(JobType.MOTION_TRANSFER, p, null, t, null, null, null, listOf(PersonPhoto(a, photoOf(u))))) }
+        assertEquals(200, ledger.balance(u).toInt())
+    }
+
+    @Test
+    fun `the upload purge keeps the photos of a job still running, extra ones included`() {
+        provider.personPick = true; setPrice(true)
+        val (u, p1) = readyUser(); val p2 = photoOf(u)
+        val t = template(); val a = person(t, 1); val b = person(t, 2)
+        val job = generation.create(u, CreateJob(JobType.CHARACTER_REPLACE, p1, null, t, null, null, a, listOf(PersonPhoto(b, p2))))
+        assertEquals(JobStatus.PROCESSING, job.status)
+        ownerJdbc.sql("UPDATE assets SET created_at = now() - interval '400 days' WHERE id IN (:a, :b)").param("a", p1).param("b", p2).update()
+        worker.purgeOldUploads()
+        val purged = ownerJdbc.sql("SELECT id FROM assets WHERE id IN (:a, :b) AND purged_at IS NOT NULL").param("a", p1).param("b", p2).query { rs, _ -> rs.getObject(1, UUID::class.java) }.list()
+        assertEquals(emptyList(), purged, "enquanto o job corre, nenhuma das duas fotos pode ser apagada")
+    }
+
+    @Test
+    fun `the app role can write the photo pairs but never change or delete them`() {
+        val (u, p) = readyUser(); val t = template(); val a = person(t, 1)
+        provider.personPick = true; setPrice(true)
+        val job = generation.create(u, CreateJob(JobType.CHARACTER_REPLACE, p, null, t, null, null, a))
+        assertEquals(1, jdbc.sql("SELECT count(*) FROM job_person_photos WHERE job_id = :j").param("j", job.id).query { rs, _ -> rs.getInt(1) }.single())
+        assertThrows<Exception> { jdbc.sql("UPDATE job_person_photos SET person_id = person_id WHERE job_id = :j").param("j", job.id).update() }
+        assertThrows<Exception> { jdbc.sql("DELETE FROM job_person_photos WHERE job_id = :j").param("j", job.id).update() }
     }
 
     @Test

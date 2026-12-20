@@ -48,6 +48,8 @@ data class CreateGenerationRequest(
     val templateId: UUID?,
     @field:Size(max = 500) val sceneryPrompt: String?,
     @field:Size(max = 2000) val script: String?,
+    /** Pessoa do video do trend a substituir (so CHARACTER_REPLACE). */
+    val targetPersonId: UUID? = null,
 )
 
 data class CreatePreviewRequest(

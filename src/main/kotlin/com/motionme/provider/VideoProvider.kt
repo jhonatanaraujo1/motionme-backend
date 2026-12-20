@@ -15,7 +15,14 @@ data class ProviderRequest(
      * explicitamente aprovado o liga. O som de videos enviados por utilizadores nunca e mantido (direitos de autor).
      */
     val keepOriginalSound: Boolean = false,
+    /** Quem substituir no video do trend (so CHARACTER_REPLACE). */
+    val target: PersonTarget? = null,
+    /** Duracao do video do trend, em segundos (o fornecedor pede o fim do clip). */
+    val durationSeconds: Int? = null,
 )
+
+/** Um ponto do video original (pixeis, segundo) onde a pessoa a substituir esta: o que o fornecedor usa para a escolher. */
+data class PersonTarget(val x: Int, val y: Int, val seconds: Double)
 
 sealed interface ProviderStatus {
     data object Processing : ProviderStatus
@@ -30,6 +37,8 @@ sealed interface ProviderStatus {
  */
 interface VideoProvider {
     val name: String
+    /** true = este provedor sabe trocar a pessoa ESCOLHIDA do video (CHARACTER_REPLACE). Desligado por defeito. */
+    val supportsPersonPick: Boolean get() = false
     fun submit(request: ProviderRequest): String
     fun poll(providerJobId: String): ProviderStatus
 }

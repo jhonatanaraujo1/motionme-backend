@@ -31,7 +31,7 @@ data class VideoInfo(val width: Int, val height: Int, val durationSeconds: Doubl
  * dimensoes e duracao validadas por ffprobe antes de codificar, diretorio privado 0700, container non-root e read-only.
  */
 @Component
-class VideoExporter(private val props: AppProperties) {
+class VideoExporter(private val props: AppProperties) : VideoStamper {
     private val log = LoggerFactory.getLogger(javaClass)
     private val permits = Semaphore(1)
     private val ffmpeg get() = props.media.ffmpegPath
@@ -72,6 +72,59 @@ class VideoExporter(private val props: AppProperties) {
         } finally {
             permits.release()
         }
+    }
+
+    /**
+     * Marca MotionMe no canto inferior direito, acima da zona onde as redes poem legenda e botoes. Re-codifica o video
+     * (nao ha como sobrepor sem re-codificar): mesma qualidade alvo do master (crf 18); o som e re-codificado em AAC.
+     * Mesmas defesas do export: so ficheiros locais, ambiente limpo, timeout duro, 1 trabalho de cada vez.
+     */
+    override fun stamp(src: Path, dst: Path) {
+        if (!permits.tryAcquire(30, TimeUnit.SECONDS)) throw IOException("export busy")
+        try {
+            val info = probe(src)
+            exec(
+                listOf(
+                    ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+                    "-protocol_whitelist", "file", "-i", src.toString(),
+                    "-protocol_whitelist", "file", "-i", logo.toString(),
+                    "-filter_complex", stampGraph(info), "-map", "[v]", "-map", "0:a:0?",
+                    "-c:v", "libx264", "-preset", "medium", "-crf", "18", "-profile:v", "high", "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+                    "-map_metadata", "-1", "-map_chapters", "-1", "-t", "60",
+                    "-fflags", "+bitexact", "-flags:v", "+bitexact", "-flags:a", "+bitexact",
+                    "-movflags", "+faststart", "-threads", "2", dst.toString(),
+                ),
+                timeoutSeconds,
+            )
+            if (Files.size(dst) < 1024) throw IOException("empty stamped video")
+        } finally {
+            permits.release()
+        }
+    }
+
+    /** Copia o logotipo (recurso do jar) para um ficheiro privado, uma vez: o ffmpeg precisa de um caminho local. */
+    private val logo: Path by lazy {
+        val attrs = if (Files.getFileStore(Path.of(System.getProperty("java.io.tmpdir"))).supportsFileAttributeView("posix"))
+            arrayOf(java.nio.file.attribute.PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))
+        else emptyArray()
+        val f = Files.createTempFile("mm-watermark-", ".png", *attrs)
+        val res = VideoExporter::class.java.getResourceAsStream("/watermark/motionme.png") ?: throw IOException("watermark resource missing")
+        res.use { Files.copy(it, f, java.nio.file.StandardCopyOption.REPLACE_EXISTING) }
+        f.toFile().deleteOnExit()
+        f
+    }
+
+    /**
+     * Grafo da marca: logotipo com 30% da largura do video, a 4% da margem direita e a 12% da altura do fundo.
+     * Funcao pura (sem ffmpeg) para se testar o enquadramento: largura PAR (exigencia do x264) e dentro do ecra.
+     */
+    internal fun stampGraph(info: VideoInfo): String {
+        val raw = (info.width * 0.30).toInt().coerceAtLeast(120)
+        val w = raw - raw % 2
+        val mx = (info.width * 0.04).toInt()
+        val my = (info.height * 0.12).toInt()
+        return "[1:v]format=rgba,scale=$w:-2[wm];[0:v][wm]overlay=x=W-w-$mx:y=H-h-$my:format=auto,format=yuv420p[v]"
     }
 
     /**

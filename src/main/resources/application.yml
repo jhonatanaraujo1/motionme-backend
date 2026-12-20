@@ -52,6 +52,12 @@ app:
     standard-model: ${FAL_STANDARD_MODEL:fal-ai/kling-video/v2.6/standard/motion-control}
     swap-model: ${FAL_SWAP_MODEL:fal-ai/pixverse/swap}
     max-submits-per-hour: ${FAL_MAX_SUBMITS_PER_HOUR:10}
+  watermark:
+    mode: ${WATERMARK_MODE:ALL}
+  magic-hour:
+    api-key: ${MAGICHOUR_API_KEY:}
+    model: ${MAGICHOUR_MODEL:minimax-h3}
+    resolution: ${MAGICHOUR_RESOLUTION:720p}
   public-url: ${APP_PUBLIC_URL}
   brand-name: ${APP_BRAND_NAME:MotionMe}
   email:

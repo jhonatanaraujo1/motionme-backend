@@ -50,6 +50,8 @@ class VideoSanitizerTest {
         val p = unsafe.allocateInstance(it) as AppProperties
         val f = it.getDeclaredField("media").apply { isAccessible = true }
         f.set(p, AppProperties.Media("ffmpeg", true, 60))
+        // O sanitizador le o limite de duracao do bloco pricing (10 s, o valor por defeito de producao).
+        it.getDeclaredField("pricing").apply { isAccessible = true }.set(p, AppProperties.Pricing(minMargin = 1.5))
         p
     }
     private val sanitizer = VideoSanitizer(props)

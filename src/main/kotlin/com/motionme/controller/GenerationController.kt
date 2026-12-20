@@ -41,7 +41,7 @@ class GenerationController(
     fun create(@AuthenticationPrincipal userId: UUID, @Valid @RequestBody req: CreateGenerationRequest): JobView =
         generation.create(
             userId,
-            CreateJob(req.type!!, req.photoAssetId!!, req.referenceVideoAssetId, req.templateId, req.sceneryPrompt, req.script),
+            CreateJob(req.type!!, req.photoAssetId!!, req.referenceVideoAssetId, req.templateId, req.sceneryPrompt, req.script, req.targetPersonId),
         )
 
     /** Previa gratis (1 por conta, teto diario global). Desligada por defeito; ver app.preview. */

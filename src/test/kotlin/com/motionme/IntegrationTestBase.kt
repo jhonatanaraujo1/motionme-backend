@@ -21,6 +21,9 @@ import java.util.UUID
 class FakeVideoProvider : VideoProvider {
     override val name = "fake"
     @Volatile var failSubmit = false
+    /** Liga a "escolha de pessoa" (CHARACTER_REPLACE) neste provedor de teste. */
+    @Volatile var personPick = false
+    override val supportsPersonPick: Boolean get() = personPick
     @Volatile var status: ProviderStatus = ProviderStatus.Processing
     /** Ultimo pedido recebido, para os testes verificarem o que seguiria para o provedor real. */
     @Volatile var lastRequest: ProviderRequest? = null

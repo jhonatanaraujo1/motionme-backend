@@ -26,6 +26,8 @@ data class CreateJob(
     val templateId: UUID?,
     val sceneryPrompt: String?,
     val script: String?,
+    /** Qual pessoa do video do trend passa a ser o cliente (so CHARACTER_REPLACE). */
+    val targetPersonId: UUID? = null,
 )
 
 data class JobView(
@@ -42,6 +44,11 @@ data class JobView(
     val expiresAt: Instant?,
     /** true quando o prazo passou: o link nao e mais devolvido. */
     val expired: Boolean,
+    /**
+     * true = o provedor ja acabou mas a copia COM marca de agua ainda nao esta pronta (segundos): nao ha link ainda,
+     * e nao e "expirado". O link limpo do provedor nunca e entregue neste intervalo.
+     */
+    val finalizing: Boolean = false,
 )
 
 @Service
@@ -54,6 +61,7 @@ class GenerationService(
     private val storage: ObjectStorage,
     private val provider: VideoProvider,
     private val templates: TemplateService,
+    private val personPick: PersonPickGate,
     private val guard: AccountGuard,
     private val props: AppProperties,
     private val rateLimits: com.motionme.security.RateLimitStore,
@@ -74,6 +82,16 @@ class GenerationService(
                 // A troca mantem o cenario do video original: pedir outro cenario seria cobrar algo que nao se aplica.
                 if (scenery != null) throw BadRequestException("scenery is not allowed for PERSON_SWAP")
             }
+            JobType.CHARACTER_REPLACE -> {
+                if (script != null) throw BadRequestException("script is not allowed for CHARACTER_REPLACE")
+                if (scenery != null) throw BadRequestException("scenery is not allowed for CHARACTER_REPLACE")
+                if (req.templateId == null || req.targetPersonId == null) throw BadRequestException("CHARACTER_REPLACE needs a trend and the person to replace")
+                // Sem fornecedor capaz ou sem preco ativo a escolha de pessoa nao existe (nada e debitado).
+                if (!personPick.enabled()) throw BadRequestException("Choosing the person is not available right now", "PERSON_PICK_NOT_AVAILABLE")
+            }
+        }
+        if (req.type != JobType.CHARACTER_REPLACE && req.targetPersonId != null) {
+            throw BadRequestException("targetPersonId is only allowed for CHARACTER_REPLACE")
         }
         // Exatamente UMA fonte de movimento: template do catalogo (fluxo principal) OU video proprio do usuario.
         if ((req.templateId == null) == (req.referenceVideoAssetId == null)) {
@@ -85,9 +103,15 @@ class GenerationService(
         }
         val template = req.templateId?.let { templates.requireActive(it) }
         val videoKey = template?.referenceStorageKey ?: assetKey(userId, req.referenceVideoAssetId!!, AssetKind.REFERENCE_VIDEO)
+        // Pessoa escolhida: tem de ser DESTE trend (uma de outro trend = pedido invalido, nada e debitado).
+        val target = if (req.type == JobType.CHARACTER_REPLACE) {
+            templates.target(req.templateId!!, req.targetPersonId!!) ?: throw BadRequestException("Unknown person for this trend", "PERSON_NOT_FOUND")
+        } else null
         // Som: so o de um template curado e aprovado (producao propria). O video de referencia do utilizador nunca o mantem.
         val keepSound = template?.keepsOriginalSound == true
         val quote = pricing.quote(req.type, scenery != null)
+        // Marca de agua: decidida AGORA e gravada no job (mudar a politica depois so afeta jobs novos).
+        val watermark = props.watermark.mode == AppProperties.Watermark.Mode.ALL
 
         // Debito + job na MESMA transacao: nunca existe job sem cobranca nem cobranca sem job.
         val jobId = UUID.randomUUID()
@@ -95,18 +119,21 @@ class GenerationService(
             ledger.debit(userId, quote.totalCoins.toLong(), "job:$jobId:debit", "JOB", jobId.toString())
             jdbc.sql(
                 """INSERT INTO generation_jobs
-                   (id, user_id, job_type, photo_asset_id, reference_video_asset_id, template_id, scenery_prompt, script, coins_charged)
-                   VALUES (:id, :u, :t, :p, :v, :tpl, :s, :sc, :c)""",
+                   (id, user_id, job_type, photo_asset_id, reference_video_asset_id, template_id, scenery_prompt, script, coins_charged, watermark, target_person_id)
+                   VALUES (:id, :u, :t, :p, :v, :tpl, :s, :sc, :c, :wm, :tp)""",
             ).param("id", jobId).param("u", userId).param("t", req.type.name).param("p", req.photoAssetId)
                 .param("v", req.referenceVideoAssetId).param("tpl", req.templateId).param("s", scenery).param("sc", script)
-                .param("c", quote.totalCoins).update()
+                .param("c", quote.totalCoins).param("wm", watermark).param("tp", req.targetPersonId).update()
         }
 
         // Chamada externa FORA da transacao. Falhou => estorna. Crash aqui => JobWorker estorna por timeout.
         try {
             val ttl = Duration.ofHours(1)
             val providerJobId = provider.submit(
-                ProviderRequest(jobId, req.type, storage.presignGet(photoKey, ttl), storage.presignGet(videoKey, ttl), scenery, script, keepSound),
+                ProviderRequest(
+                    jobId, req.type, storage.presignGet(photoKey, ttl), storage.presignGet(videoKey, ttl), scenery, script, keepSound,
+                    target = target, durationSeconds = template?.durationSeconds,
+                ),
             )
             jdbc.sql(
                 "UPDATE generation_jobs SET status = 'PROCESSING', provider = :p, provider_job_id = :pj, updated_at = now() WHERE id = :id AND status = 'PENDING'",
@@ -154,9 +181,11 @@ class GenerationService(
                 .param("id", userId).update()
             if (claimed == 0) throw BadRequestException("You already used your free preview", "PREVIEW_ALREADY_USED")
             jdbc.sql(
-                """INSERT INTO generation_jobs (id, user_id, job_type, photo_asset_id, template_id, coins_charged, is_preview)
-                   VALUES (:id, :u, 'PERSON_SWAP', :p, :tpl, 0, true)""",
-            ).param("id", jobId).param("u", userId).param("p", photoAssetId).param("tpl", templateId).update()
+                """INSERT INTO generation_jobs (id, user_id, job_type, photo_asset_id, template_id, coins_charged, is_preview, watermark)
+                   VALUES (:id, :u, 'PERSON_SWAP', :p, :tpl, 0, true, :wm)""",
+                // A previa gratis leva SEMPRE a marca (e o que a distingue do video pago), salvo com a marca desligada.
+            ).param("id", jobId).param("u", userId).param("p", photoAssetId).param("tpl", templateId)
+                .param("wm", props.watermark.mode != AppProperties.Watermark.Mode.OFF).update()
         }
         try {
             val ttl = Duration.ofHours(1)
@@ -236,14 +265,23 @@ class GenerationService(
         return buildView(rs, expiresAt, expired)
     }
 
-    private fun buildView(rs: ResultSet, expiresAt: Instant?, expired: Boolean) = JobView(
+    private fun buildView(rs: ResultSet, expiresAt: Instant?, expired: Boolean): JobView {
+        // Pronto no provedor mas a copia com marca ainda nao existe: sem link (o limpo nao se entrega). Se o arquivo esgotar as
+        // tentativas, entrega o link do provedor: pagar e nao receber o video e pior do que receber sem marca.
+        val finalizing = !expired && rs.getString("status") == "SUCCEEDED" && rs.getBoolean("watermark") &&
+            rs.getString("result_key") == null && rs.getInt("archive_attempts") < props.library.maxArchiveAttempts
+        return buildView(rs, expiresAt, expired, finalizing)
+    }
+
+    private fun buildView(rs: ResultSet, expiresAt: Instant?, expired: Boolean, finalizing: Boolean) = JobView(
         id = rs.getObject("id", UUID::class.java),
         type = JobType.valueOf(rs.getString("job_type")),
         status = JobStatus.valueOf(rs.getString("status")),
         photoAssetId = rs.getObject("photo_asset_id", UUID::class.java),
         templateId = rs.getObject("template_id", UUID::class.java),
         coinsCharged = rs.getInt("coins_charged"),
-        resultUrl = if (expired) null else rs.getString("result_key")?.let { key ->
+        finalizing = finalizing,
+        resultUrl = if (expired || finalizing) null else rs.getString("result_key")?.let { key ->
             // Copia nossa: link assinado de curta duracao (o ecra renova ao recarregar). Falha ao assinar cai no link original.
             runCatching { storage.presignGet(key, Duration.ofHours(2)) }.getOrNull()
         } ?: if (expired) null else rs.getString("result_url"),

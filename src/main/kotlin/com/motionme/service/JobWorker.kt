@@ -110,9 +110,9 @@ class JobWorker(
      */
     fun purgeExpiredResults(): Int {
         val rows = jdbc.sql(
-            "SELECT id, user_id, result_key, cover_count FROM generation_jobs WHERE purged_at IS NULL AND expires_at IS NOT NULL AND expires_at <= now() " +
+            "SELECT id, user_id, result_key, cover_count, clean_key FROM generation_jobs WHERE purged_at IS NULL AND expires_at IS NOT NULL AND expires_at <= now() " +
                 "ORDER BY expires_at LIMIT 200",
-        ).query { rs, _ -> listOf(rs.getObject(1, UUID::class.java), rs.getObject(2, UUID::class.java), rs.getString(3), rs.getInt(4)) }.list()
+        ).query { rs, _ -> listOf(rs.getObject(1, UUID::class.java), rs.getObject(2, UUID::class.java), rs.getString(3), rs.getInt(4), rs.getString(5)) }.list()
         var n = 0
         for (r in rows) {
             val id = r[0] as UUID
@@ -120,8 +120,9 @@ class JobWorker(
             try {
                 // Apaga os objetos ANTES de marcar: se falhar, a linha fica por marcar e o proximo ciclo repete.
                 if (key != null) storage.delete(key)
+                (r[4] as String?)?.let { storage.delete(it) } // copia sem marca de agua
                 ExportKeys.all(r[1] as UUID, id, r[3] as Int).forEach { storage.delete(it) }
-                n += jdbc.sql("UPDATE generation_jobs SET result_url = NULL, result_key = NULL, export_ready_at = NULL, cover_count = 0, purged_at = now() WHERE id = :id AND purged_at IS NULL")
+                n += jdbc.sql("UPDATE generation_jobs SET result_url = NULL, result_key = NULL, clean_key = NULL, export_ready_at = NULL, cover_count = 0, purged_at = now() WHERE id = :id AND purged_at IS NULL")
                     .param("id", id).update()
             } catch (e: Exception) {
                 log.error("event=result_purge_failed job={} key={}", id, key, e)

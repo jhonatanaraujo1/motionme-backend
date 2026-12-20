@@ -3,6 +3,7 @@ package com.motionme.provider
 import com.motionme.config.AppProperties
 import com.motionme.domain.JobType
 import org.slf4j.LoggerFactory
+import org.springframework.beans.factory.ObjectProvider
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.http.HttpStatusCode
 import org.springframework.http.MediaType
@@ -26,8 +27,13 @@ import java.util.concurrent.atomic.AtomicLong
  */
 @Component
 @ConditionalOnProperty(prefix = "app", name = ["video-provider"], havingValue = "fal")
-class FalVideoProvider(props: AppProperties) : VideoProvider {
+class FalVideoProvider(props: AppProperties, private val magicHour: ObjectProvider<MagicHourClient>) : VideoProvider {
     override val name = "fal"
+    /**
+     * Os pedidos CHARACTER_REPLACE vao para a Magic Hour (so se houver chave). O `provider` gravado no job continua "fal"
+     * (para o worker o consultar), e o id leva o prefixo `mh:`, como o `swap:` do PixVerse. Tambem passam pelo teto por hora.
+     */
+    override val supportsPersonPick: Boolean get() = magicHour.ifAvailable != null
     private val log = LoggerFactory.getLogger(javaClass)
     private val cfg = props.fal
     private val model = cfg.model.trim('/')
@@ -58,6 +64,10 @@ class FalVideoProvider(props: AppProperties) : VideoProvider {
 
     override fun submit(request: ProviderRequest): String {
         checkBudget()
+        if (request.jobType == JobType.CHARACTER_REPLACE) {
+            val mh = magicHour.ifAvailable ?: throw IllegalStateException("person pick is not available (no MAGICHOUR_API_KEY)")
+            return MAGICHOUR_PREFIX + mh.submit(request)
+        }
         if (request.jobType == JobType.PERSON_SWAP) return submitSwap(request)
         val body = FalRequestBodies.motionTransfer(request)
         val resp = try {
@@ -89,6 +99,11 @@ class FalVideoProvider(props: AppProperties) : VideoProvider {
     }
 
     override fun poll(providerJobId: String): ProviderStatus {
+        if (providerJobId.startsWith(MAGICHOUR_PREFIX)) {
+            // Chave removida depois de submeter: nao ha como perguntar. Falha ja (estorna) em vez de esperar o timeout.
+            val mh = magicHour.ifAvailable ?: return ProviderStatus.Failed("provider_unavailable")
+            return mh.poll(providerJobId.removePrefix(MAGICHOUR_PREFIX))
+        }
         val (requestBase, id) = routeOf(providerJobId)
         val status = try {
             client.get().uri("/$requestBase/requests/$id/status").retrieve().body(Map::class.java)
@@ -125,6 +140,7 @@ class FalVideoProvider(props: AppProperties) : VideoProvider {
 
     private companion object {
         const val SWAP_PREFIX = "swap:"
+        const val MAGICHOUR_PREFIX = "mh:"
     }
 
     /** Teto duro de gasto: no maximo N submissoes por hora neste processo. */

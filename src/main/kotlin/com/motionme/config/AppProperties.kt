@@ -20,6 +20,8 @@ data class AppProperties(
     val preview: Preview = Preview(),
     val library: Library = Library(),
     val fal: Fal = Fal(),
+    val watermark: Watermark = Watermark(),
+    val magicHour: MagicHour = MagicHour(),
     /** Segredo partilhado com o BFF (Vercel) para assinar o IP do cliente. Vazio = confia so no remoteAddr. >= 32 chars. */
     val bffSharedSecret: String = "",
     /** Nome comercial mostrado em emails e nomes de ficheiro (APP_BRAND_NAME). Mudar a marca = mudar so esta variavel. */
@@ -55,6 +57,27 @@ data class AppProperties(
         val swapModel: String = "fal-ai/pixverse/swap",
         val maxSubmitsPerHour: Int = 10,
     )
+    /**
+     * Marca "MotionMe" queimada no video (WATERMARK_MODE). ALL = em todos os videos (pedido do fundador, 20/12/2026);
+     * PREVIEW = so na previa gratis; OFF = em nenhum. Mudar so afeta jobs NOVOS: a decisao fica gravada no job.
+     */
+    data class Watermark(val mode: Mode = Mode.ALL) {
+        enum class Mode { ALL, PREVIEW, OFF }
+    }
+    /**
+     * Magic Hour (MAGICHOUR_API_KEY): "Character Replace", a troca da pessoa ESCOLHIDA no video do trend.
+     * Chave vazia = o adapter nem existe e a escolha de pessoa fica desligada. Cada pedido GASTA creditos pagos.
+     * NAO VERIFICADO contra a API real (sem chave ate agora): confirmar no teste de fumo, com teto, antes de ativar o preco.
+     */
+    data class MagicHour(
+        val apiKey: String = "",
+        /** minimax-h3: o modelo testado a mao (20/12/2026). Aceita escolha da pessoa por ponto no modo "replace". */
+        val model: String = "minimax-h3",
+        val resolution: String = "720p",
+        val baseUrl: String = "https://api.magichour.ai",
+        /** Hosts de onde aceitamos o link do resultado (anti-SSRF). So host de CDN; confirmado no 1.o teste real. */
+        val resultHosts: List<String> = listOf("d28dkohlqf5vwj.cloudfront.net"),
+    )
     data class Media(val ffmpegPath: String, val ffmpegRequired: Boolean, val timeoutSeconds: Long)
     data class Consent(val currentVersion: String)
     /** Margem sobre a receita LIQUIDA (sem IVA e sem taxa do gateway) vs custo do provedor. Valores em cêntimos de EUR. */
@@ -83,7 +106,7 @@ data class AppProperties(
     data class Library(
         val retentionDays: Long = 90,
         /** Hosts (e sub-dominios) de onde aceitamos copiar o resultado. Anti-SSRF: o URL vem do provedor. */
-        val archiveHosts: List<String> = listOf("fal.media", "fal.run"),
+        val archiveHosts: List<String> = listOf("fal.media", "fal.run", "d28dkohlqf5vwj.cloudfront.net"),
         val maxResultBytes: Long = 150L * 1024 * 1024,
         val maxArchiveAttempts: Int = 8,
     )

@@ -12,6 +12,8 @@ import java.util.UUID
 
 /** Chaves deterministicas dos ficheiros de publicacao de um job. */
 object ExportKeys {
+    /** Copia SEM marca de agua (privada: nunca e assinada para o utilizador). Fora da pasta do job para nao entrar em `all`. */
+    fun clean(user: UUID, job: UUID) = "results/$user/$job.clean.mp4"
     fun master(user: UUID, job: UUID) = "results/$user/$job/master.mp4"
     fun feed(user: UUID, job: UUID) = "results/$user/$job/feed_4x5.mp4"
     fun cover(user: UUID, job: UUID, n: Int) = "results/$user/$job/cover_$n.jpg"

@@ -122,8 +122,8 @@ class AccountService(
         }
         val keys = jdbc.sql("SELECT storage_key FROM assets WHERE user_id = :u").param("u", userId).query { rs, _ -> rs.getString(1) }.list()
         // Videos finais copiados para o nosso bucket: apagados com a conta (RGPD art. 17). O objeto sai antes de result_key ser limpo.
-        jdbc.sql("SELECT id, result_key, cover_count FROM generation_jobs WHERE user_id = :u AND result_key IS NOT NULL").param("u", userId)
-            .query { rs, _ -> listOf(rs.getString(2)) + ExportKeys.all(userId, rs.getObject(1, UUID::class.java), rs.getInt(3)) }.list().flatten().forEach { k ->
+        jdbc.sql("SELECT id, result_key, cover_count, clean_key FROM generation_jobs WHERE user_id = :u AND (result_key IS NOT NULL OR clean_key IS NOT NULL)").param("u", userId)
+            .query { rs, _ -> listOfNotNull(rs.getString(2), rs.getString(4)) + ExportKeys.all(userId, rs.getObject(1, UUID::class.java), rs.getInt(3)) }.list().flatten().forEach { k ->
                 runCatching { storage.delete(k) }.onFailure { log.error("event=result_delete_failed user={} key={}", userId, k, it) }
             }
         val failed = keys.count { k ->
@@ -146,7 +146,7 @@ class AccountService(
         ).param("p", encoder.encode(junk)!!).param("id", userId).update()
         // Jobs em curso: falham sem estorno (a conta deixa de existir); o worker nao volta a escrever result_url.
         jdbc.sql("UPDATE generation_jobs SET status = 'FAILED', failure_reason = 'account_deleted', updated_at = now() WHERE user_id = :u AND status IN ('PENDING','PROCESSING')").param("u", userId).update()
-        jdbc.sql("UPDATE generation_jobs SET result_url = NULL, result_key = NULL, export_ready_at = NULL, cover_count = 0, scenery_prompt = NULL, script = NULL, purged_at = COALESCE(purged_at, now()) WHERE user_id = :u").param("u", userId).update()
+        jdbc.sql("UPDATE generation_jobs SET result_url = NULL, result_key = NULL, clean_key = NULL, export_ready_at = NULL, cover_count = 0, scenery_prompt = NULL, script = NULL, purged_at = COALESCE(purged_at, now()) WHERE user_id = :u").param("u", userId).update()
     }
 
     private fun credentials(userId: UUID): Pair<String, String> =

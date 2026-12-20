@@ -64,8 +64,11 @@ class ResultArchiver(
     private val storage: ObjectStorage,
     private val downloader: ResultDownloader,
     private val props: AppProperties,
+    private val stamper: com.motionme.media.VideoStamper,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
+
+    private data class Claimed(val jobId: UUID, val userId: UUID, val url: String, val watermark: Boolean)
 
     fun archivePending(limit: Int = 5): Int {
         // Reserva atomica (lease de 10 min): duas replicas nunca descarregam o mesmo resultado em simultaneo.
@@ -75,13 +78,13 @@ class ResultArchiver(
                  WHERE status = 'SUCCEEDED' AND result_key IS NULL AND result_url IS NOT NULL AND purged_at IS NULL
                    AND archive_attempts < :max AND (claimed_at IS NULL OR claimed_at < now() - interval '10 minutes')
                  ORDER BY updated_at LIMIT :n FOR UPDATE SKIP LOCKED)
-               RETURNING id, user_id, result_url""",
+               RETURNING id, user_id, result_url, watermark""",
         ).param("max", props.library.maxArchiveAttempts).param("n", limit)
-            .query { rs, _ -> Triple(rs.getObject(1, UUID::class.java), rs.getObject(2, UUID::class.java), rs.getString(3)) }.list()
+            .query { rs, _ -> Claimed(rs.getObject(1, UUID::class.java), rs.getObject(2, UUID::class.java), rs.getString(3), rs.getBoolean(4)) }.list()
         var done = 0
-        for ((jobId, userId, url) in rows) {
+        for ((jobId, userId, url, watermark) in rows) {
             try {
-                archive(jobId, userId, url)
+                archive(jobId, userId, url, watermark)
                 jdbc.sql("UPDATE generation_jobs SET claimed_at = NULL WHERE id = :id").param("id", jobId).update()
                 done++
             } catch (e: Exception) {
@@ -91,7 +94,12 @@ class ResultArchiver(
         return done
     }
 
-    internal fun archive(jobId: UUID, userId: UUID, url: String) {
+    /**
+     * [watermark] = o job exige a marca MotionMe (decidido na criacao). Entao o `result_key` (o que o cliente recebe, as
+     * exportacoes e a partilha) e a copia COM marca e a original limpa fica em `clean_key`, privada, nunca assinada.
+     * Se a marca falhar, nada e guardado e o arquivo repete: o link limpo do provedor nao e entregue (ver JobView.finalizing).
+     */
+    internal fun archive(jobId: UUID, userId: UUID, url: String, watermark: Boolean = false) {
         val uri = URI.create(url)
         require(uri.scheme == "https") { "scheme" }
         val host = uri.host?.lowercase() ?: throw IllegalArgumentException("host")
@@ -108,11 +116,32 @@ class ResultArchiver(
                 require(h.size >= 12 && String(h, 4, 4, Charsets.ISO_8859_1) == "ftyp") { "not an mp4" }
             }
             val key = "results/$userId/$jobId.mp4"
-            Files.newInputStream(tmp).use { storage.put(key, "video/mp4", it, size) }
-            val updated = jdbc.sql("UPDATE generation_jobs SET result_key = :k WHERE id = :id AND result_key IS NULL AND purged_at IS NULL")
-                .param("k", key).param("id", jobId).update()
-            // Se o job foi purgado/apagado a meio da copia, nao deixa objeto orfao.
-            if (updated == 0) storage.delete(key) else log.info("event=result_archived job={} bytes={}", jobId, size)
+            if (!watermark) {
+                Files.newInputStream(tmp).use { storage.put(key, "video/mp4", it, size) }
+                val updated = jdbc.sql("UPDATE generation_jobs SET result_key = :k WHERE id = :id AND result_key IS NULL AND purged_at IS NULL")
+                    .param("k", key).param("id", jobId).update()
+                // Se o job foi purgado/apagado a meio da copia, nao deixa objeto orfao.
+                if (updated == 0) storage.delete(key) else log.info("event=result_archived job={} bytes={}", jobId, size)
+                return
+            }
+            val stamped = Files.createTempFile("stamped-", ".mp4")
+            val cleanKey = ExportKeys.clean(userId, jobId)
+            try {
+                stamper.stamp(tmp, stamped)
+                val stampedSize = Files.size(stamped)
+                // Primeiro a copia limpa: se o passo seguinte falhar nao fica um video marcado sem original (o arquivo repete).
+                Files.newInputStream(tmp).use { storage.put(cleanKey, "video/mp4", it, size) }
+                Files.newInputStream(stamped).use { storage.put(key, "video/mp4", it, stampedSize) }
+                val updated = jdbc.sql(
+                    "UPDATE generation_jobs SET result_key = :k, clean_key = :c WHERE id = :id AND result_key IS NULL AND purged_at IS NULL",
+                ).param("k", key).param("c", cleanKey).param("id", jobId).update()
+                if (updated == 0) {
+                    runCatching { storage.delete(key) }
+                    runCatching { storage.delete(cleanKey) }
+                } else log.info("event=result_archived job={} bytes={} watermark=true", jobId, stampedSize)
+            } finally {
+                runCatching { Files.deleteIfExists(stamped) }
+            }
         } finally {
             runCatching { Files.deleteIfExists(tmp) }
         }

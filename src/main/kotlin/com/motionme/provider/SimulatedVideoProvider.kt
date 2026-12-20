@@ -11,6 +11,8 @@ import java.util.concurrent.ConcurrentHashMap
 @ConditionalOnProperty(prefix = "app", name = ["video-provider"], havingValue = "simulated")
 class SimulatedVideoProvider : VideoProvider {
     override val name = "simulated"
+    /** Em desenvolvimento a escolha de pessoa pode ser vista no ecra (continua a precisar do preco ativo na base de dados). */
+    override val supportsPersonPick = true
     private val submitted = ConcurrentHashMap<String, Instant>()
 
     override fun submit(request: ProviderRequest): String {

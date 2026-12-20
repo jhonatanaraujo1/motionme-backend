@@ -33,6 +33,7 @@ class RuntimeRoleProvisioner(private val env: Environment) : Callback {
             "job_prices" to "SELECT",
             "generation_jobs" to "SELECT, INSERT, UPDATE",
             "templates" to "SELECT",
+            "template_people" to "SELECT",
             "email_verification_tokens" to "SELECT, INSERT, UPDATE",
             "password_reset_codes" to "SELECT, INSERT, UPDATE, DELETE",
             "refresh_tokens" to "SELECT, INSERT, UPDATE, DELETE",

@@ -102,10 +102,11 @@ class PersonPickTest : IntegrationTestBase() {
     }
 
     @Test
-    fun `the price is seeded inactive and the provider alone does not switch the feature on`() {
+    fun `without an active price the provider alone does not switch the feature on`() {
         provider.personPick = true
+        setPrice(false)
         val t = template(); person(t, 1)
-        assertTrue(peopleOf(t).isEmpty(), "sem preco ativo (decisao do fundador) nao ha escolha de pessoa")
+        assertTrue(peopleOf(t).isEmpty(), "sem preco ativo nao ha escolha de pessoa (e o travao que o fundador controla)")
     }
 
     @Test
@@ -358,15 +359,25 @@ class PersonPickTest : IntegrationTestBase() {
     @Autowired lateinit var props: com.motionme.config.AppProperties
 
     @Test
-    fun `the seeded price stays inactive and its placeholder already clears the minimum margin on the measured cost`() {
-        val row = ownerJdbc.sql("SELECT coins, est_provider_cost_cents, active FROM job_prices WHERE job_type = 'CHARACTER_REPLACE'")
-            .query { rs, _ -> Triple(rs.getInt(1), rs.getInt(2), rs.getBoolean(3)) }.single()
-        assertEquals(false, row.third, "o preco so o fundador o liga")
+    fun `the approved price clears the minimum margin on the measured cost`() {
+        // Nao le `active`: os outros testes ligam e desligam a linha na base partilhada (ver a migracao V38 abaixo).
+        val row = ownerJdbc.sql("SELECT coins, est_provider_cost_cents FROM job_prices WHERE job_type = 'CHARACTER_REPLACE'")
+            .query { rs, _ -> rs.getInt(1) to rs.getInt(2) }.single()
         assertEquals(280, row.second, "custo medido do H3 Max: 0,28 US$/s na dupla (10 s a 768P = pior caso do catalogo)")
-        assertEquals(130, row.first, "marcador: cobre a margem minima 1,5x com o custo medido")
+        assertEquals(130, row.first, "preco aprovado pelo fundador: cobre a margem minima 1,5x com o custo medido")
         val p = props.pricing
         val net = pricing.worstNetCentsPerCoin(p.vatRate, p.gatewayFeePct, p.gatewayFeeFixedCents)
         assertTrue(row.first * net >= row.second * p.minMargin, "ativar este preco nao pode derrubar o PricingGuard no arranque")
+    }
+
+    /** A decisao do fundador ("Ativar a 130") vive na V38: so liga o preco aprovado, nao outro qualquer. Le o SQL (a linha muda entre testes). */
+    @Test
+    fun `the activation migration only switches on the founder-approved price`() {
+        val sql = javaClass.classLoader.getResource("db/migration/V38__ativar_escolha_de_pessoa_a_130.sql")!!.readText()
+        val stmt = sql.lines().filterNot { it.trimStart().startsWith("--") }.joinToString(" ")
+        assertTrue("SET active = true" in stmt && "job_type = 'CHARACTER_REPLACE'" in stmt, stmt)
+        assertTrue("coins = 130" in stmt && "est_provider_cost_cents = 280" in stmt, "so o preco aprovado: $stmt")
+        assertEquals(1, Regex("UPDATE").findAll(stmt).count(), "uma so alteracao, so desta linha")
     }
 
     /**

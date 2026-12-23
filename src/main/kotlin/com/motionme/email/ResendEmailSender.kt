@@ -1,7 +1,9 @@
 package com.motionme.email
 
 import com.google.gson.Gson
+import com.google.gson.JsonParser
 import com.motionme.config.AppProperties
+import org.slf4j.LoggerFactory
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.stereotype.Component
 import java.net.URI
@@ -14,13 +16,20 @@ import java.time.Duration
 @Component
 @ConditionalOnProperty(prefix = "app.email", name = ["provider"], havingValue = "resend")
 class ResendEmailSender(props: AppProperties) : EmailSender {
+    private val log = LoggerFactory.getLogger(javaClass)
     private val apiKey = props.email.resendApiKey
-    private val from = props.email.from
+    private val from = normalizeFrom(props.email.from)
     private val gson = Gson()
     private val http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()
 
     init {
         require(apiKey.isNotBlank()) { "RESEND_API_KEY is required when EMAIL_PROVIDER=resend" }
+        // O remetente nao e segredo (vai em todos os emails) e e a causa n.1 de "todos os envios falham": fica a vista no arranque.
+        log.info("event=email_sender provider=resend from=\"{}\" valid={} cleaned={}", from, isValidFrom(from), from != props.email.from)
+        if (!isValidFrom(from)) {
+            // Nao derruba a app (os videos continuam a funcionar), mas grita: sem email ninguem novo consegue confirmar a conta.
+            log.error("event=email_from_invalid EMAIL_FROM must be 'email@domain' or 'Name <email@domain>': every e-mail will be rejected")
+        }
     }
 
     override fun send(to: String, subject: String, text: String) {
@@ -32,6 +41,33 @@ class ResendEmailSender(props: AppProperties) : EmailSender {
             .POST(HttpRequest.BodyPublishers.ofString(body))
             .build()
         val response = http.send(request, HttpResponse.BodyHandlers.ofString())
-        check(response.statusCode() in 200..299) { "Resend responded HTTP ${response.statusCode()}" }
+        check(response.statusCode() in 200..299) { describeError(response.statusCode(), response.body()) }
+    }
+
+    companion object {
+        private val ADDRESS = "[^<>@\\s\"',;]+@[^<>@\\s\"',;]+\\.[^<>@\\s\"',;]+"
+        private val VALID_FROM = Regex("^(?:$ADDRESS|[^<>@]*<$ADDRESS>)$")
+        private val ANY_ADDRESS = Regex("[^\\s<>\"'`(),;:]+@[^\\s<>\"'`(),;:]+")
+
+        /** Espacos e aspas a envolver o valor inteiro (erro tipico ao colar numa variavel de ambiente) saem. */
+        fun normalizeFrom(raw: String): String {
+            var v = raw.trim()
+            while (v.length >= 2 && (v.first() == '"' && v.last() == '"' || v.first() == '\'' && v.last() == '\'')) {
+                v = v.substring(1, v.length - 1).trim()
+            }
+            return v
+        }
+
+        fun isValidFrom(value: String): Boolean = VALID_FROM.matches(value)
+
+        /** A razao que o Resend da (nome e mensagem), sem enderecos de email (o erro vai para os logs). */
+        fun describeError(status: Int, body: String?): String {
+            val reason = runCatching {
+                val o = JsonParser.parseString(body ?: "").asJsonObject
+                listOfNotNull(o.get("name")?.asString, o.get("message")?.asString).joinToString(": ")
+            }.getOrNull().orEmpty()
+            val safe = ANY_ADDRESS.replace(reason, "***@***").replace('\n', ' ').take(200)
+            return if (safe.isBlank()) "Resend responded HTTP $status" else "Resend responded HTTP $status ($safe)"
+        }
     }
 }

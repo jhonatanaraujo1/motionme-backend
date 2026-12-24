@@ -115,6 +115,12 @@ app:
   ops:
     alert-email: ${ALERT_EMAIL:}
     daily-spend-alert-cents: ${ALERT_DAILY_SPEND_CENTS:3000}
+    api-secret: ${OPS_API_SECRET:}
+    fal-balance-warn-usd: ${FAL_BALANCE_WARN_USD:10}
+    fal-balance-critical-usd: ${FAL_BALANCE_CRITICAL_USD:5}
+    telegram-bot-token: ${OPS_TELEGRAM_BOT_TOKEN:}
+    telegram-chat-id: ${OPS_TELEGRAM_CHAT_ID:}
+    backup-keep-days: ${BACKUP_KEEP_DAYS:30}
   worker:
     poll-interval-ms: 5000
     pending-timeout-seconds: 300

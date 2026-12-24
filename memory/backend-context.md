@@ -15,10 +15,12 @@ Pacote base: `com.motionme`. Estrutura: controller / service / provider / storag
 | GET | /pricing | JWT | preco em moedas |
 | POST/GET | /generations, /generations/{id} | JWT | cria (debita) / consulta job |
 Health: GET /actuator/health (DB + storage reais).
+- Ops (`X-Ops-Key`, so servidor-a-servidor): `GET /ops/overview|fal|fal/balance|accounts|generators|traffic|errors|emails|backups`, `POST /ops/backups` (202), `GET /ops/backups/{id}/download` (link de 5 min). Codigo em `ops/`; ADR-052.
 
 ## Tabelas
 users, wallets, ledger_entries (append-only via trigger), coin_packages, payments, consents, assets,
 job_prices, generation_jobs. Migrations: src/main/resources/db/migration.
+- Ops (V39): `provider_balances`, `provider_costs`, `request_log`, `app_errors` + `app_error_days`, `email_log`, `ops_alert_events`, `backup_dumps`.
 
 ## Fluxos criticos
 1. Compra: checkout cria `payments` (coins/valor congelados) -> webhook -> `fulfill` -> credit idempotente `purchase:{paymentId}`.

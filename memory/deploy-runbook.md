@@ -24,3 +24,22 @@ Parecer jurídico (consentimento v2, termos, privacidade), DPA com o fornecedor 
 - `BFF_SHARED_SECRET` (>= 32 chars aleatórios): MESMO valor no Railway e na Vercel. Sem ele, o limite por IP trata todos os utilizadores como um só.
 - `UPLOAD_RETENTION_DAYS` (omissão 30).
 - O `Dockerfile` arranca com perfil `prod`: exige email real (Resend) e SSL no DB; se faltar, a app não sobe (intencional).
+
+## Ops do MotionMe (24/12/2026)
+O painel vive no projeto `actflow-ops` (menu de projetos, MotionMe) e fala com `/api/v1/ops/**` por uma chave entre servidores.
+- Railway (backend): `OPS_API_SECRET` (>= 32 chars). Vazia ou curta = API de Ops fechada (401).
+- Vercel (actflow-ops): `MOTIONME_OPS_KEY` com o MESMO valor, sem `NEXT_PUBLIC_`. `MOTIONME_BACKEND_URL` so se o endereco mudar.
+- Opcionais no Railway: `FAL_BALANCE_WARN_USD` (10), `FAL_BALANCE_CRITICAL_USD` (5), `BACKUP_KEEP_DAYS` (30), `OPS_TELEGRAM_BOT_TOKEN` + `OPS_TELEGRAM_CHAT_ID` (alertas no telemovel; so com os dois).
+- A `FAL_KEY` precisa de permissao de faturacao. Sem ela o painel mostra "sem permissao" e sai o alerta `fal_balance_unreadable`.
+- Trocar a chave: por a nova no Railway e na Vercel e publicar os dois. No intervalo o painel diz "chave recusada"; o site dos clientes nao e afetado.
+
+### Restaurar uma copia (APAGA os dados atuais; decisao de uma pessoa)
+O ficheiro `.sql.gz` tem SO dados: o schema vem das migracoes. Precisa de uma role superuser (a `postgres` do Railway), nao da role de runtime.
+1. Ensaiar primeiro numa base vazia: criar a base e arrancar o backend uma vez apontado a ela (o Flyway cria as tabelas). Usar a mesma versao do codigo ou mais nova que a da copia (a versao esta na 1.a linha do ficheiro).
+2. Parar o backend, para nada escrever a meio.
+3. Fazer uma copia do estado atual, mesmo estragado.
+4. `gunzip -c motionme-AAAAMMDD-HHMMSS-xxxxxxxx.sql.gz | psql "<ligacao>"`. Corre numa so transacao: se falhar, fica tudo como estava.
+5. Arrancar o backend e confirmar no Ops: contas, saldos e ultimos pagamentos.
+6. Voltar a apagar as contas que pediram eliminacao DEPOIS da data da copia (RGPD): o restauro traz os dados delas de volta.
+7. Comparar os pagamentos do Stripe desde a data da copia: o recuperador de pagamentos so olha para tras um periodo curto.
+Os ficheiros (fotos e videos) estao no bucket e nao entram na copia.

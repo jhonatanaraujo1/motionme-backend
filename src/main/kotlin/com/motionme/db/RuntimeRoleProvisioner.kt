@@ -40,6 +40,15 @@ class RuntimeRoleProvisioner(private val env: Environment) : Callback {
             "refresh_tokens" to "SELECT, INSERT, UPDATE, DELETE",
             "ops_alerts" to "SELECT, INSERT, UPDATE",
             "rate_limits" to "SELECT, INSERT, UPDATE, DELETE",
+            // Ops: DELETE so onde ha limpeza por prazo. O historico de custos, saldos e alertas nao se apaga.
+            "provider_balances" to "SELECT, INSERT",
+            "provider_costs" to "SELECT, INSERT, UPDATE",
+            "request_log" to "SELECT, INSERT, DELETE",
+            "app_errors" to "SELECT, INSERT, UPDATE, DELETE",
+            "app_error_days" to "SELECT, INSERT, UPDATE",
+            "email_log" to "SELECT, INSERT, DELETE",
+            "ops_alert_events" to "SELECT, INSERT",
+            "backup_dumps" to "SELECT, INSERT, UPDATE",
         )
         private val NAME = Regex("^[a-z_][a-z0-9_]{2,40}$")
     }

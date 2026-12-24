@@ -35,7 +35,8 @@ dependencies {
 
     implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.flywaydb:flyway-database-postgresql")
-    runtimeOnly("org.postgresql:postgresql")
+    // implementation (e nao runtimeOnly): a copia de seguranca usa o COPY do driver (BackupService).
+    implementation("org.postgresql:postgresql")
 
     implementation("io.jsonwebtoken:jjwt-api:0.12.6")
     runtimeOnly("io.jsonwebtoken:jjwt-impl:0.12.6")
@@ -60,6 +61,8 @@ dependencies {
 
 tasks.withType<Test> {
     useJUnitPlatform()
+    // ./gradlew test -PtestForks=3 corre as classes em paralelo (cada processo com o seu Postgres). Sem isto, um de cada vez.
+    maxParallelForks = (findProperty("testForks") as String?)?.toIntOrNull()?.coerceIn(1, 4) ?: 1
     // CatalogPackageTest corre os SQL de scripts/catalogo-2026-12: se mudarem, o teste tem de voltar a correr (senao o verde e velho).
     inputs.files(fileTree("scripts/catalogo-2026-12") { include("*.sql") }).withPropertyName("catalogSql")
 }

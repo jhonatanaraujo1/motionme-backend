@@ -3,6 +3,7 @@ package com.motionme.config
 import com.motionme.security.JwtAuthFilter
 import com.motionme.security.JwtService
 import com.motionme.security.ClientIp
+import com.motionme.security.OpsAuthFilter
 import com.motionme.security.RateLimitFilter
 import com.motionme.security.RateLimitStore
 import com.motionme.security.UserRateLimitFilter
@@ -52,12 +53,14 @@ class SecurityConfig(private val props: AppProperties) {
                     .permitAll()
                     // Catalogo e precos: leitura publica, sem dados de utilizador (o custo tem de ser visivel antes da conta).
                     .requestMatchers(HttpMethod.GET, "/api/v1/templates", "/api/v1/coin-packages", "/api/v1/pricing", "/api/v1/features", "/api/v1/public/share/*").permitAll()
+                    .requestMatchers("/api/v1/ops", "/api/v1/ops/**").hasRole("OPS")
                     .anyRequest().authenticated()
             }
             .exceptionHandling { it.authenticationEntryPoint(HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)) }
             .addFilterBefore(RateLimitFilter(limits, clientIp()), UsernamePasswordAuthenticationFilter::class.java)
             .addFilterBefore(JwtAuthFilter(jwt), UsernamePasswordAuthenticationFilter::class.java)
             .addFilterAfter(UserRateLimitFilter(limits), JwtAuthFilter::class.java)
+            .addFilterAfter(OpsAuthFilter(props.ops.apiSecret), UserRateLimitFilter::class.java)
         return http.build()
     }
 

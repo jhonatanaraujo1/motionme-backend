@@ -118,6 +118,24 @@ data class AppProperties(
         val alertEmail: String = "",
         /** Alerta quando o custo estimado no provedor, hoje, passa este valor (centimos). */
         val dailySpendAlertCents: Long = 3000,
+        /**
+         * Segredo servidor-a-servidor do Ops Console (OPS_API_SECRET, >= 32 caracteres). Vazio ou curto = /api/v1/ops fechado.
+         * So o servidor do Ops o conhece; nunca chega ao browser.
+         */
+        val apiSecret: String = "",
+        /** Avisos de saldo no fal (US$): "a acabar" e "critico". */
+        val falBalanceWarnUsd: Double = 10.0,
+        val falBalanceCriticalUsd: Double = 5.0,
+        /** Cambio usado SO para estimar quantos videos cabem no saldo (o mesmo das V35/V36). */
+        val usdToEur: Double = 0.955,
+        /** API de faturacao do fal. So muda nos testes: a chave segue neste destino (https ou 127.0.0.1). */
+        val falBillingUrl: String = "https://api.fal.ai/v1",
+        /** Avisos no telemovel. Vazios = desligado (fica so no painel e no log). */
+        val telegramBotToken: String = "",
+        val telegramChatId: String = "",
+        val telegramUrl: String = "https://api.telegram.org",
+        val backupKeepDays: Int = 30,
+        val requestLogDays: Int = 30,
     )
     data class Worker(val pollIntervalMs: Long, val pendingTimeoutSeconds: Long, val processingTimeoutSeconds: Long = 1800)
     /** Quantos dias o video pronto fica na biblioteca (ADR-017). Limite 1..365 validado no uso. */

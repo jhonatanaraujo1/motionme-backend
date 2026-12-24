@@ -427,3 +427,12 @@ Termos e Privacidade reescritos só com o que o produto faz (fal.ai fora do EEE,
 - **Base:** custo medido 1,40 US$/5 s (igual com 1 ou 2 fotos), pior caso 10 s = 280c; margem ~1,53x no pior pacote (minimo 1,5x); mapeamento foto -> pessoa provado nas duas ordens. Travoes que ficam: teto `FAL_MAX_SUBMITS_PER_HOUR`, duracao 5-30 s, so trends com som aprovado, estorno automatico se falhar.
 - **Desligar (sem deploy):** `UPDATE job_prices SET active = false WHERE job_type = 'CHARACTER_REPLACE';` pelo dono do schema; o ecra volta ao de sempre e o create devolve 400 `PERSON_PICK_NOT_AVAILABLE` sem debitar.
 - **Risco aceite e a vigiar:** a dupla e um clip de terceiros com direitos NAO verificados; termos comerciais do H3 Max na fal por ler; so 1 das 10 trends de 1 pessoa testada; custo real por video (fal) a comparar com 280c nas primeiras vendas.
+
+## ADR-052 — Ops do MotionMe: saldo do fal, metricas e copias de seguranca (V39, 24/12/2026)
+- Pedido do fundador: painel do MotionMe dentro do Ops, com troca de projeto como a troca de conta do Instagram; o mais importante e saber quanto resta no fal ANTES de acabar.
+- Saldo lido na API de faturacao do fal (so leitura) de 10 em 10 min e guardado. Avisa abaixo de 10 USD (1x/dia) e de 5 USD (de 6 em 6 h). Se nao conseguir ler, tambem avisa: "sem noticias" nao e "tudo bem".
+- Custo REAL por video: `provider_costs` (fal) cruza com `generation_jobs.provider_job_id`. O que nao cruza aparece como "fora do site" (testes).
+- Login unico: o Ops valida a sessao no OneAppFit e chama o MotionMe com `X-Ops-Key`. O MotionMe nao tem contas de administrador; sem chave, a API de Ops esta fechada.
+- Privacidade: `request_log` guarda so a rota-modelo (sem IP, sem utilizador, sem query), 30 dias; `email_log` mascara o destinatario e nunca guarda o texto; os erros passam por `Scrub` (emails, chaves e links assinados).
+- Copia diaria em SQL (`COPY`) numa so fotografia, relida e comparada por SHA-256 antes de contar como boa. O restauro e manual (runbook), de proposito.
+- Nada aqui gasta dinheiro: carregar saldo no fal continua a ser feito por uma pessoa no site do fal (VALIDACAO HUMANA).

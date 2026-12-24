@@ -115,7 +115,7 @@ abstract class IntegrationTestBase {
 
     companion object {
         // Container unico por JVM: reaproveitado por todas as classes de teste.
-        private val postgres = PostgreSQLContainer("postgres:16-alpine").apply { start() }
+        internal val postgres = PostgreSQLContainer("postgres:16-alpine").apply { start() }
         const val RUNTIME_USER = "motionme_app"
         const val RUNTIME_PASSWORD = "test-only-runtime-pass-0123456789"
 

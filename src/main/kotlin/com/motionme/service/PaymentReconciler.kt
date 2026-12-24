@@ -63,8 +63,8 @@ class PaymentReconciler(
                     credited++
                     alerts.raise(
                         "payment_webhook_missed", "Pagamento creditado sem webhook do Stripe",
-                        "Um pagamento pago no Stripe so foi creditado pelo recuperador (o webhook nao chegou). Confirme no Stripe: Developers > Webhooks, " +
-                            "o endereco do MotionMe e o segredo STRIPE_WEBHOOK_SECRET no Railway.",
+                        "Um pagamento pago no Stripe só foi creditado pelo recuperador (o webhook não chegou). Confirme no Stripe: Developers > Webhooks, " +
+                            "o endereço do MotionMe e o segredo STRIPE_WEBHOOK_SECRET no Railway.",
                         720,
                     )
                 }

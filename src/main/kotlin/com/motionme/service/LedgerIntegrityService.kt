@@ -69,7 +69,7 @@ class LedgerIntegrityService(private val jdbc: JdbcClient, private val alerts: O
             if (found.isEmpty()) log.info("event=ledger_audit_ok") else
                 found.groupBy { it.check }.forEach { (check, items) ->
                     log.error("event=ledger_audit_violation check={} count={} ids={} - REVISAO HUMANA NECESSARIA", check, items.size, items.take(10).map { it.detail })
-                    alerts.raise("ledger_$check", "Violacao do ledger: $check (${items.size})", "A auditoria do ledger encontrou ${items.size} caso(s) em $check. NAO e normal: revise de imediato (ids nos logs).", 720)
+                    alerts.raise("ledger_$check", "Problema no registo de moedas: $check (${items.size})", "A verificação das moedas encontrou ${items.size} caso(s) em $check. NÃO é normal: reveja de imediato (ids nos logs).", 720)
                 }
         } catch (e: Exception) {
             log.error("event=ledger_audit_failed", e)

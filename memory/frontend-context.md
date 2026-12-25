@@ -29,7 +29,7 @@ mostrar consentimento antes do primeiro upload. Acionar /hm-designer antes de co
 - Nunca prometer 90 dias no texto ate o resultado ser copiado para o nosso storage (SEC-L2-06).
 
 ## Portugal / EUR (ADR-018)
-- `GET /coin-packages` agora devolve `currency: "eur"`, `priceCents` com IVA incluido. Mostrar "EUR 4,99" (Intl.NumberFormat pt-PT) e "IVA incluido".
+- `GET /coin-packages` devolve 5 pacotes (3 de um so video + 2 combos, ADR-057), `currency: "eur"`, `priceCents` com IVA incluido. Mostrar "EUR 4,99" (Intl.NumberFormat pt-PT) e "IVA incluido".
 - `POST /payments/checkout` exige `{ packageCode, withdrawalWaiver: true }`. Mostrar checkbox obrigatorio ANTES do botao: "Aceito que as moedas sejam entregues de imediato e perco o direito de livre resolucao de 14 dias." Sem ele a API devolve 400.
 - Consentimento: versao atual `v2` (pt-PT). Quem aceitou `v1` tem de aceitar de novo.
 - Videos enviados sao cortados a 10 s: avisar no upload. Templates tem no maximo 10 s.

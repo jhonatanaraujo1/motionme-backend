@@ -461,7 +461,7 @@ Termos e Privacidade reescritos só com o que o produto faz (fal.ai fora do EEE,
 - **Marca de agua:** usa `/watermark/<marca>.png`; sem ficheiro para o nome novo, so o simbolo. Nunca o nome antigo.
 - **NAO muda com o nome:** `StripeOrigin.VALUE` ("motionme"), que separa os pagamentos desta app dos do OneAppFit na conta partilhada. Muda-lo fazia perder pagamentos.
 - **Travao:** `tests/brand.test.ts` falha se alguem voltar a escrever o nome ou o dominio num ecra; `RenameDayTest` faz a troca com o `application.yml` verdadeiro.
-- **Por resolver:** a pagina de pagamento do Stripe mostra "ONE APP Tech" (nome da conta). Mudar por sessao pede `branding_settings` (API 2025-09-30; a stripe-java 28.1.0 nao o traz). VALIDACAO HUMANA.
+- **Resolvido no ADR-056:** a pagina de pagamento do Stripe mostrava "ONE APP Tech" (nome da conta).
 
 ## ADR-056 - A pagina de pagamento mostra o nome da app (2026-12-25)
 **Decisao do fundador:** mostrar o nome da app no Checkout em vez de "ONE APP Tech", sem mexer na conta Stripe (partilhada com o OneAppFit). Fecha o ponto pendente do ADR-055.
@@ -469,4 +469,6 @@ Termos e Privacidade reescritos só com o que o produto faz (fal.ai fora do EEE,
 - O campo so existe desde a versao `2025-09-30.clover` da API; o stripe-java 28.1.0 fixa uma anterior. A versao nova vale so para este pedido (webhooks e leituras ficam como estavam), para nao atualizar a biblioteca inteira.
 - Se o Stripe recusar o pedido (400), repete sem o nome e com outra chave de idempotencia; log `event=checkout_brand_refused`. Avarias (5xx/rede) nao repetem: o pagamento fica FAILED como antes.
 - Limite: o Stripe diz que o nome do negocio continua a aparecer nos termos, recibos e outros sitios. O extrato do cartao tambem nao muda.
-- Testes: `CheckoutBrandTest`. Por confirmar ao vivo: abrir uma compra real e ver o nome no topo (abrir sem pagar nao custa nada).
+- Testes: `CheckoutBrandTest`. Confirmado ao vivo em 2026-12-25: compra real aberta (sem pagar) com "MotionMe" no topo e `display_name` = MotionMe no Stripe.
+- **Visto na mesma pagina e que o codigo nao muda** (vem da conta): o titulo do separador e a linha "ONE APP Tech contribuira com 1% da sua compra" (Stripe Climate). O 1% e cobrado: 5 centimos na venda de 4,99 EUR de 2026-12-18.
+- **Proposta, por decidir pelo fundador (VALIDACAO HUMANA):** conta Stripe propria para esta app, criada ja com o nome final. O Stripe pede contas separadas para projetos independentes (docs: get-started/account/multiple-accounts). Resolve separador, recibos e extrato, e separa metodos de pagamento e Climate do OneAppFit. No servidor muda `STRIPE_SECRET_KEY` e `STRIPE_WEBHOOK_SECRET`.

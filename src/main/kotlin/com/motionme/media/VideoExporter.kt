@@ -75,7 +75,7 @@ class VideoExporter(private val props: AppProperties) : VideoStamper {
     }
 
     /**
-     * Marca MotionMe no canto inferior direito, acima da zona onde as redes poem legenda e botoes. Re-codifica o video
+     * Marca da casa no canto inferior direito, acima da zona onde as redes poem legenda e botoes. Re-codifica o video
      * (nao ha como sobrepor sem re-codificar): mesma qualidade alvo do master (crf 18); o som e re-codificado em AAC.
      * Mesmas defesas do export: so ficheiros locais, ambiente limpo, timeout duro, 1 trabalho de cada vez.
      */
@@ -103,13 +103,17 @@ class VideoExporter(private val props: AppProperties) : VideoStamper {
         }
     }
 
+    /** Logotipo da marca atual; sem ficheiro para esse nome, o simbolo sozinho. Nunca o nome antigo num video novo. */
+    internal fun logoResource(): String =
+        "/watermark/${props.brandSlug}.png".takeIf { VideoExporter::class.java.getResource(it) != null } ?: "/watermark/simbolo.png"
+
     /** Copia o logotipo (recurso do jar) para um ficheiro privado, uma vez: o ffmpeg precisa de um caminho local. */
     private val logo: Path by lazy {
         val attrs = if (Files.getFileStore(Path.of(System.getProperty("java.io.tmpdir"))).supportsFileAttributeView("posix"))
             arrayOf(java.nio.file.attribute.PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))
         else emptyArray()
         val f = Files.createTempFile("mm-watermark-", ".png", *attrs)
-        val res = VideoExporter::class.java.getResourceAsStream("/watermark/motionme.png") ?: throw IOException("watermark resource missing")
+        val res = VideoExporter::class.java.getResourceAsStream(logoResource()) ?: throw IOException("watermark resource missing")
         res.use { Files.copy(it, f, java.nio.file.StandardCopyOption.REPLACE_EXISTING) }
         f.toFile().deleteOnExit()
         f

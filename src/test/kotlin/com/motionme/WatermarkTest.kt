@@ -13,10 +13,11 @@ import kotlin.math.abs
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-private fun exporterWithFfmpeg(): VideoExporter {
+private fun exporterWithFfmpeg(brand: String = "MotionMe"): VideoExporter {
     val unsafe = sun.misc.Unsafe::class.java.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null) as sun.misc.Unsafe
     val p = unsafe.allocateInstance(AppProperties::class.java) as AppProperties
     AppProperties::class.java.getDeclaredField("media").apply { isAccessible = true }.set(p, AppProperties.Media("ffmpeg", true, 60))
+    AppProperties::class.java.getDeclaredField("brandName").apply { isAccessible = true }.set(p, brand)
     return VideoExporter(p)
 }
 
@@ -30,6 +31,16 @@ class WatermarkGraphTest {
         assertTrue("scale=216:-2" in g, g)
         assertTrue("x=W-w-28" in g, g)
         assertTrue("y=H-h-153" in g, g)
+    }
+
+    @Test
+    fun `a new brand name never stamps the old logo`() {
+        assertEquals("/watermark/motionme.png", exporterWithFfmpeg("MotionMe").logoResource())
+        assertEquals("/watermark/simbolo.png", exporterWithFfmpeg("Baila").logoResource())
+        val old = VideoExporter::class.java.getResourceAsStream("/watermark/motionme.png").use { ImageIO.read(it) }
+        val symbol = VideoExporter::class.java.getResourceAsStream("/watermark/simbolo.png").use { ImageIO.read(it) }
+        assertEquals(old.width to old.height, symbol.width to symbol.height) // mesma tela: o enquadramento nao muda
+        assertEquals(0, symbol.getRGB(symbol.width / 2, symbol.height / 2) ushr 24) // onde estava o nome, nada
     }
 
     @Test

@@ -68,7 +68,7 @@ class SecurityConfig(private val props: AppProperties) {
     fun corsConfigurationSource(): CorsConfigurationSource {
         require(props.cors.allowedOrigins.none { it.trim() == "*" }) { "CORS_ALLOWED_ORIGINS must not contain '*'" }
         val cfg = CorsConfiguration().apply {
-            allowedOrigins = props.cors.allowedOrigins.map { it.trim() }.filter { it.isNotEmpty() }
+            allowedOrigins = props.corsOrigins
             allowedMethods = listOf("GET", "POST", "OPTIONS")
             allowedHeaders = listOf("Authorization", "Content-Type")
             maxAge = 3600

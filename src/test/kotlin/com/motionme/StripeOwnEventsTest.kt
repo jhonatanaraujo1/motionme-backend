@@ -74,6 +74,13 @@ class StripeOwnEventsTest : IntegrationTestBase() {
     }
 
     @Test
+    fun `whoever pays always comes back to the current site, not to an address left in another variable`() {
+        val params = paymentService.checkoutParams(UUID.randomUUID(), "Starter", 100, 499, "eur")
+        assertEquals("http://localhost:3000/?checkout=success", params.successUrl) // application-test.yml ainda diz /ok
+        assertEquals("http://localhost:3000/?checkout=cancel", params.cancelUrl)
+    }
+
+    @Test
     fun `a session tagged by another app never credits, even if its id matches one of our payments`() {
         val u = newUser()
         val p = payment(u)

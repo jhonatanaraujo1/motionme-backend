@@ -3,6 +3,7 @@ package com.motionme.email
 import com.google.gson.Gson
 import com.google.gson.JsonParser
 import com.motionme.config.AppProperties
+import com.motionme.config.SiteAddress
 import org.slf4j.LoggerFactory
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.stereotype.Component
@@ -18,7 +19,9 @@ import java.time.Duration
 class ResendEmailSender(props: AppProperties) : EmailSender {
     private val log = LoggerFactory.getLogger(javaClass)
     private val apiKey = props.email.resendApiKey
-    private val from = normalizeFrom(props.email.from)
+    // EMAIL_FROM por preencher: o remetente sai do dominio do site (null em vercel.app, onde nao se pode enviar).
+    private val from = normalizeFrom(props.email.from).let { if (isValidFrom(it)) it else SiteAddress.sender(props.publicUrl, props.brandName) ?: it }
+    internal val sender: String get() = from
     private val gson = Gson()
     private val http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()
 

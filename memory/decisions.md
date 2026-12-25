@@ -452,3 +452,13 @@ Termos e Privacidade reescritos só com o que o produto faz (fal.ai fora do EEE,
 - **Por confirmar:** nenhum dos 6 trends de 6-8 s foi gerado com o H3 Max; falta ver se a cara fica reconhecivel e o custo real (`provider_costs`). Se um video de 8 s passar de 2,29 US$ (215c), rever o preco.
 - **Ecra:** os pacotes passam a contar o video recomendado (100 moedas), nao o da propria foto (65).
 - **Voltar atras:** `UPDATE job_prices SET coins = 130, est_provider_cost_cents = 280 WHERE job_type = 'CHARACTER_REPLACE';` pelo dono do schema.
+
+## ADR-055 — Nome e dominio escrevem-se uma vez (25/12/2026)
+- **Contexto:** o fundador vai trocar o nome e comprar um dominio, e quer vender no proprio dia. O dominio vivia em 5 variaveis do Railway (`APP_PUBLIC_URL`, `CORS_ALLOWED_ORIGINS`, `STRIPE_SUCCESS_URL`, `STRIPE_CANCEL_URL`, `EMAIL_FROM`) e o nome antigo estava escrito a mao em ecras, icones e na marca de agua. Esquecer uma mandava quem pagou para o site antigo.
+- **Decisao:** no backend bastam `APP_PUBLIC_URL` e `APP_BRAND_NAME`; o resto deriva (`SiteAddress`). As variaveis antigas do Stripe so contam se `APP_PUBLIC_URL` for invalido; `CORS_ALLOWED_ORIGINS` so acrescenta. No site bastam `NEXT_PUBLIC_BRAND_NAME` e `NEXT_PUBLIC_SITE_URL`.
+- **Emails:** sem dominio proprio ficam como estavam (nao saem), por decisao do fundador. Com dominio, um `EMAIL_FROM` por preencher passa sozinho a "Marca <no-reply@dominio>". Um `EMAIL_FROM` valido continua a mandar.
+- **Amostras das trends:** a base guarda-as com o endereco da Vercel; o site abre-as pelo caminho, no dominio atual (`previews.ts`). Nao e preciso mexer na base.
+- **Marca de agua:** usa `/watermark/<marca>.png`; sem ficheiro para o nome novo, so o simbolo. Nunca o nome antigo.
+- **NAO muda com o nome:** `StripeOrigin.VALUE` ("motionme"), que separa os pagamentos desta app dos do OneAppFit na conta partilhada. Muda-lo fazia perder pagamentos.
+- **Travao:** `tests/brand.test.ts` falha se alguem voltar a escrever o nome ou o dominio num ecra; `RenameDayTest` faz a troca com o `application.yml` verdadeiro.
+- **Por resolver:** a pagina de pagamento do Stripe mostra "ONE APP Tech" (nome da conta). Mudar por sessao pede `branding_settings` (API 2025-09-30; a stripe-java 28.1.0 nao o traz). VALIDACAO HUMANA.

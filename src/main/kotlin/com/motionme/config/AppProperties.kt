@@ -31,6 +31,14 @@ data class AppProperties(
     /** Versao do nome segura para nomes de ficheiro: minusculas, so a-z0-9. */
     val brandSlug: String get() = brandName.lowercase().filter { it in 'a'..'z' || it in '0'..'9' }.ifEmpty { "video" }
 
+    /** Endereco do site (APP_PUBLIC_URL) ja validado; null = por preencher. Ver [SiteAddress]. */
+    val siteBase: String? get() = SiteAddress.base(publicUrl)
+    /** Para onde o Stripe devolve quem paga: sempre o site atual. STRIPE_*_URL so contam se APP_PUBLIC_URL nao servir. */
+    val checkoutSuccessUrl: String get() = siteBase?.let { "$it/?checkout=success" } ?: stripe.successUrl
+    val checkoutCancelUrl: String get() = siteBase?.let { "$it/?checkout=cancel" } ?: stripe.cancelUrl
+    /** Origens aceites pela API: o site atual e as que CORS_ALLOWED_ORIGINS acrescentar. */
+    val corsOrigins: List<String> get() = (listOfNotNull(siteBase) + cors.allowedOrigins.map { it.trim() }.filter { it.isNotEmpty() }).distinct()
+
     data class Email(val provider: String, val resendApiKey: String, val from: String)
     data class Jwt(val secret: String, val ttlMinutes: Long, val refreshIdleDays: Long, val refreshMaxDays: Long)
     data class Cors(val allowedOrigins: List<String>)

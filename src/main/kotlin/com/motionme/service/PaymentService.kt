@@ -114,8 +114,8 @@ class PaymentService(
                         .setRequestThreeDSecure(SessionCreateParams.PaymentMethodOptions.Card.RequestThreeDSecure.ANY).build(),
                 ).build(),
             )
-            .setSuccessUrl(props.stripe.successUrl)
-            .setCancelUrl(props.stripe.cancelUrl)
+            .setSuccessUrl(props.checkoutSuccessUrl)
+            .setCancelUrl(props.checkoutCancelUrl)
             .setClientReferenceId(paymentId.toString())
             // Conta Stripe partilhada com outras apps: marca a sessao E o payment_intent (reembolsos/disputas trazem so o pi).
             .putMetadata(StripeOrigin.KEY, StripeOrigin.VALUE)

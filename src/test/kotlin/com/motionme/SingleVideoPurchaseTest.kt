@@ -30,7 +30,7 @@ import javax.crypto.spec.SecretKeySpec
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** ADR-057: quem so quer 1 video paga 1 video (3,00 / 4,99 / 5,99 EUR), do botao de pagar ate ao video na fila. */
+/** ADR-057: quem so quer 1 video paga 1 video (1,99 / 3,00 / 4,99 / 5,99 EUR), do botao de pagar ate ao video na fila. */
 @AutoConfigureMockMvc
 class SingleVideoPurchaseTest : IntegrationTestBase() {
     @Autowired lateinit var mvc: MockMvc
@@ -85,6 +85,7 @@ class SingleVideoPurchaseTest : IntegrationTestBase() {
         val coinsOf = allLines().associate { it.jobType to it.coins }
         val packs = payments.packages().associateBy { it.code }
         for ((code, line, cents) in listOf(
+            Triple("NORMAL_1", "MOTION_TRANSFER_STD", 199),
             Triple("FOTO_1", "MOTION_TRANSFER", 300),
             Triple("STARTER", "CHARACTER_REPLACE", 499),
             Triple("TREND_LONGO_1", "CHARACTER_REPLACE_LONG", 599),
@@ -98,20 +99,22 @@ class SingleVideoPurchaseTest : IntegrationTestBase() {
     }
 
     @Test
-    fun `3 euros pay for one video in the customer's own photo, from checkout to queue`() {
-        val u = newUser()
-        assertEquals(300, payAndConfirm(u, "FOTO_1"))
-        consent.accept(u, consent.currentVersion, "127.0.0.1")
-        val job = generation.create(u, CreateJob(JobType.MOTION_TRANSFER, asset(u, AssetKind.PHOTO), asset(u, AssetKind.REFERENCE_VIDEO), null, null, null))
-        assertEquals(65, job.coinsCharged)
-        assertEquals(0, ledger.balance(u))
+    fun `each photo price pays for one video in the customer's own photo, from checkout to queue`() {
+        for ((code, type, price) in listOf(Triple("NORMAL_1", JobType.MOTION_TRANSFER_STD, 199 to 40), Triple("FOTO_1", JobType.MOTION_TRANSFER, 300 to 65))) {
+            val u = newUser()
+            assertEquals(price.first, payAndConfirm(u, code))
+            consent.accept(u, consent.currentVersion, "127.0.0.1")
+            val job = generation.create(u, CreateJob(type, asset(u, AssetKind.PHOTO), asset(u, AssetKind.REFERENCE_VIDEO), null, null, null))
+            assertEquals(price.second, job.coinsCharged, code)
+            assertEquals(0, ledger.balance(u), code)
+        }
     }
 
     @Test
     fun `the combos stay and are always cheaper per coin than buying one by one`() {
         val packs = payments.packages()
         val perCoin = packs.associate { it.code to it.priceCents.toDouble() / it.coins }
-        val singles = listOf("FOTO_1", "STARTER", "TREND_LONGO_1").map(perCoin::getValue)
+        val singles = listOf("NORMAL_1", "FOTO_1", "STARTER", "TREND_LONGO_1").map(perCoin::getValue)
         for (combo in listOf("PRO", "MAX")) assertTrue(singles.all { it > perCoin.getValue(combo) }, "$combo tem de compensar: $perCoin")
     }
 

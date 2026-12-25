@@ -55,12 +55,12 @@ class PersonPickTest : IntegrationTestBase() {
     }
 
     /** [sound] = o som original esta aprovado (V24/V31): so entao a escolha de pessoa e oferecida (nenhum motor tem interruptor de som). */
-    private fun template(sound: Boolean = true): UUID {
+    private fun template(sound: Boolean = true, seconds: Int = 8): UUID {
         val id = UUID.randomUUID()
         ownerJdbc.sql(
             """INSERT INTO templates (id, slug, title, category, badge, preview_url, reference_storage_key, duration_seconds, rights_basis, active, keeps_original_sound)
-               VALUES (:id, :s, 'Titulo', 'danca', 'TOP', 'https://cdn.example.test/p.mp4', 'templates/secret-key.mp4', 8, 'Producao propria, contrato 001', true, :snd)""",
-        ).param("id", id).param("s", "pp-" + UUID.randomUUID().toString().take(8)).param("snd", sound).update()
+               VALUES (:id, :s, 'Titulo', 'danca', 'TOP', 'https://cdn.example.test/p.mp4', 'templates/secret-key.mp4', :sec, 'Producao propria, contrato 001', true, :snd)""",
+        ).param("id", id).param("s", "pp-" + UUID.randomUUID().toString().take(8)).param("snd", sound).param("sec", seconds).update()
         return id
     }
 
@@ -361,13 +361,64 @@ class PersonPickTest : IntegrationTestBase() {
     @Test
     fun `the approved price clears the minimum margin on the measured cost`() {
         // Nao le `active`: os outros testes ligam e desligam a linha na base partilhada (ver a migracao V38 abaixo).
-        val row = ownerJdbc.sql("SELECT coins, est_provider_cost_cents FROM job_prices WHERE job_type = 'CHARACTER_REPLACE'")
+        fun row(line: String) = ownerJdbc.sql("SELECT coins, est_provider_cost_cents FROM job_prices WHERE job_type = :l").param("l", line)
             .query { rs, _ -> rs.getInt(1) to rs.getInt(2) }.single()
-        assertEquals(280, row.second, "custo medido do H3 Max: 0,28 US$/s na dupla (10 s a 768P = pior caso do catalogo)")
-        assertEquals(130, row.first, "preco aprovado pelo fundador: cobre a margem minima 1,5x com o custo medido")
+        assertEquals(100 to 215, row("CHARACTER_REPLACE"), "ate 8 s: 4,99 EUR = 1 video (V40), decisao do fundador")
+        assertEquals(130 to 280, row("CHARACTER_REPLACE_LONG"), "mais de 8 s: fica como estava (V38)")
         val p = props.pricing
         val net = pricing.worstNetCentsPerCoin(p.vatRate, p.gatewayFeePct, p.gatewayFeeFixedCents)
-        assertTrue(row.first * net >= row.second * p.minMargin, "ativar este preco nao pode derrubar o PricingGuard no arranque")
+        // Ritmo mais caro MEDIDO no H3 Max a 768P: 0,28 US$/s. Cambio BCE 23/12/2026: 1 EUR = 1,0678 US$. Os videos de "8 s" tem 8,04 s.
+        val measuredCents = { seconds: Double -> kotlin.math.ceil(seconds * 0.28 / 1.0678 * 100).toInt() }
+        assertTrue(row("CHARACTER_REPLACE").second >= measuredCents(8.04), "o custo guardado tem de cobrir o ritmo mais caro medido")
+        assertTrue(row("CHARACTER_REPLACE_LONG").second >= measuredCents(props.pricing.maxVideoSeconds.toDouble()))
+        for (line in listOf("CHARACTER_REPLACE", "CHARACTER_REPLACE_LONG")) {
+            val (coins, cost) = row(line)
+            assertTrue(coins * net >= cost * p.minMargin, "$line: este preco nao pode derrubar o PricingGuard no arranque")
+        }
+        assertTrue(row("CHARACTER_REPLACE").first * net < row("CHARACTER_REPLACE_LONG").second * p.minMargin, "e por isto que os longos tem preco proprio")
+    }
+
+    @Test
+    fun `a short trend costs 100 coins and a long one 130, and the screen shows what is charged`() {
+        provider.personPick = true; setPrice(true)
+        for ((seconds, coins) in listOf(6 to 100, 8 to 100, 9 to 130, 10 to 130)) {
+            val (u, p) = readyUser()
+            val t = template(seconds = seconds); val who = person(t, 1)
+            assertEquals(coins, templates.list(null, 100).single { it.id == t }.pickCoins, "$seconds s: preco mostrado")
+            val job = generation.create(u, CreateJob(JobType.CHARACTER_REPLACE, p, null, t, null, null, who))
+            assertEquals(JobType.CHARACTER_REPLACE, job.type)
+            assertEquals(200 - coins, ledger.balance(u).toInt(), "$seconds s: moedas cobradas")
+        }
+    }
+
+    @Test
+    fun `switching off the long price hides and refuses only the long trends`() {
+        provider.personPick = true; setPrice(true)
+        val short = template(seconds = 8); val long = template(seconds = 10)
+        val a = person(short, 1); val b = person(long, 1)
+        val (u, p) = readyUser()
+        ownerJdbc.sql("UPDATE job_prices SET active = false WHERE job_type = 'CHARACTER_REPLACE_LONG'").update()
+        try {
+            val views = templates.list(null, 100).associateBy { it.id }
+            assertEquals(1, views.getValue(short).people.size)
+            assertTrue(views.getValue(long).people.isEmpty())
+            assertEquals(null, views.getValue(long).pickCoins)
+            val e = assertThrows<BadRequestException> { generation.create(u, CreateJob(JobType.CHARACTER_REPLACE, p, null, long, null, null, b)) }
+            assertEquals("PERSON_PICK_NOT_AVAILABLE", e.code)
+            assertEquals(200, ledger.balance(u).toInt(), "nada debitado")
+            generation.create(u, CreateJob(JobType.CHARACTER_REPLACE, p, null, short, null, null, a))
+            assertEquals(100, ledger.balance(u).toInt())
+        } finally {
+            ownerJdbc.sql("UPDATE job_prices SET active = true WHERE job_type = 'CHARACTER_REPLACE_LONG'").update()
+        }
+    }
+
+    @Test
+    fun `V40 only changes the price the founder knew`() {
+        val sql = javaClass.classLoader.getResource("db/migration/V40__video_ate_8s_a_100_moedas.sql")!!.readText()
+        val stmt = sql.lines().filterNot { it.trimStart().startsWith("--") }.joinToString(" ")
+        assertTrue("coins = 130 AND est_provider_cost_cents = 280" in stmt, stmt)
+        assertTrue("coin_packages" !in stmt, "os pacotes e o Stripe nao mudam")
     }
 
     /** A decisao do fundador ("Ativar a 130") vive na V38: so liga o preco aprovado, nao outro qualquer. Le o SQL (a linha muda entre testes). */

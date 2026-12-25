@@ -122,7 +122,7 @@ class OpsReports(private val jdbc: JdbcClient, private val fal: FalAccountWatche
             .query { rs, _ -> CostByModel(rs.getString(1), rs.getLong(2), rs.getDouble(3), rs.getDouble(4), rs.getDouble(5)) }.list()
         val byType = jdbc.sql(
             """SELECT j.job_type, count(*), sum(c.usd), avg(c.usd), max(c.usd), max(p.est_provider_cost_cents), max(p.coins)
-               FROM generation_jobs j JOIN $COST_PER_REQUEST c ON c.request_id = $JOB_REQUEST LEFT JOIN job_prices p ON p.job_type = j.job_type
+               FROM generation_jobs j JOIN $COST_PER_REQUEST c ON c.request_id = $JOB_REQUEST LEFT JOIN job_prices p ON p.job_type = ${com.motionme.service.PersonPickPrice.SQL_LINE_OF_JOB}
                WHERE j.created_at >= now() - interval '90 days' GROUP BY 1 ORDER BY 3 DESC""",
         ).query { rs, _ -> CostByType(rs.getString(1), rs.getLong(2), rs.getDouble(3), rs.getDouble(4), rs.getDouble(5), rs.intOrNull(6), rs.intOrNull(7)) }.list()
         val outside = one(

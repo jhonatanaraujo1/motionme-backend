@@ -108,6 +108,10 @@ class GenerationService(
             throw BadRequestException("This trend does not support swapping the person", "SWAP_NOT_SUPPORTED")
         }
         val template = req.templateId?.let { templates.requireActive(it) }
+        // Os trends longos tem linha de preco propria (V40): desligada = nao se vende, nada e debitado.
+        if (req.type == JobType.CHARACTER_REPLACE && PersonPickPrice.line(template?.durationSeconds) !in personPick.activePrices()) {
+            throw BadRequestException("Choosing the person is not available right now", "PERSON_PICK_NOT_AVAILABLE")
+        }
         val videoKey = template?.referenceStorageKey ?: assetKey(userId, req.referenceVideoAssetId!!, AssetKind.REFERENCE_VIDEO)
         // Pessoas escolhidas, cada uma com a sua foto: tem de ser DESTE trend e de fotos DESTE utilizador (pedido invalido =
         // nada e debitado). Ficam por ordem da posicao no video (esquerda -> direita), que e a ordem das fotos ao fornecedor.
@@ -121,7 +125,7 @@ class GenerationService(
         val target = chosen.firstOrNull { it.first.personId == req.targetPersonId }?.second
         // Som: so o de um template curado e aprovado (producao propria). O video de referencia do utilizador nunca o mantem.
         val keepSound = template?.keepsOriginalSound == true
-        val quote = pricing.quote(req.type, scenery != null)
+        val quote = pricing.quote(req.type, scenery != null, template?.durationSeconds)
         // Marca de agua: decidida AGORA e gravada no job (mudar a politica depois so afeta jobs novos).
         val watermark = props.watermark.mode == AppProperties.Watermark.Mode.ALL
 

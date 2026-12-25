@@ -18,4 +18,10 @@ class PersonPickGate(private val jdbc: JdbcClient, private val provider: VideoPr
     fun enabled(): Boolean =
         provider.supportsPersonPick &&
             jdbc.sql("SELECT 1 FROM job_prices WHERE job_type = 'CHARACTER_REPLACE' AND active").query().listOfRows().isNotEmpty()
+
+    /** Moedas por linha de preco ATIVA da escolha de pessoa (curta e longa). Vazio = interruptor desligado. */
+    fun activePrices(): Map<String, Int> =
+        if (!enabled()) emptyMap()
+        else jdbc.sql("SELECT job_type, coins FROM job_prices WHERE active AND job_type IN ('CHARACTER_REPLACE', '${PersonPickPrice.LONG}')")
+            .query { rs, _ -> rs.getString(1) to rs.getInt(2) }.list().toMap()
 }

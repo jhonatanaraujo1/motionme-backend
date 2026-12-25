@@ -23,6 +23,8 @@ data class TemplateView(
     val people: List<PersonView> = emptyList(),
     /** Quantas dessas pessoas o cliente pode trocar de uma vez, cada uma com a sua foto. 0 = sem escolha de pessoa. */
     val maxPeople: Int = 0,
+    /** Moedas de "No video do trend" NESTE trend (depende da duracao). null = sem escolha de pessoa. E o que o backend cobra. */
+    val pickCoins: Int? = null,
 )
 
 /** Uma pessoa do video do trend. So o necessario para o ecra: o ponto usado pelo fornecedor nunca sai pela API. */
@@ -57,7 +59,9 @@ class TemplateService(private val jdbc: JdbcClient, private val personPick: Pers
 
     /** Junta as pessoas de cada trend (uma so consulta). Sem o interruptor ligado, ninguem as ve. */
     private fun withPeople(templates: List<TemplateView>): List<TemplateView> {
-        if (templates.isEmpty() || !personPick.enabled()) return templates
+        if (templates.isEmpty()) return templates
+        val prices = personPick.activePrices()
+        if (prices.isEmpty()) return templates
         // So trends que mantem o som original: nenhum dos motores (H3 Max, Magic Hour) tem interruptor de som, o resultado
         // leva sempre o audio do video de referencia, e esse audio so pode sair onde esta aprovado (V24/V31).
         val byTemplate = jdbc.sql(
@@ -70,7 +74,12 @@ class TemplateService(private val jdbc: JdbcClient, private val personPick: Pers
             .query { rs, _ -> rs.getObject(2, UUID::class.java) to PersonView(rs.getObject(1, UUID::class.java), rs.getInt(3), rs.getString(4), rs.getString(5)) }
             .list().groupBy({ it.first }, { it.second })
         val max = personPick.maxPeople()
-        return templates.map { t -> byTemplate[t.id]?.let { t.copy(people = it, maxPeople = minOf(it.size, max)) } ?: t }
+        return templates.map { t ->
+            val people = byTemplate[t.id]
+            // Sem preco ativo para esta duracao o trend nao oferece a escolha (e o create recusa-a): nunca se mostra o que nao se vende.
+            val coins = prices[PersonPickPrice.line(t.durationSeconds)]
+            if (people == null || coins == null) t else t.copy(people = people, maxPeople = minOf(people.size, max), pickCoins = coins)
+        }
     }
 
     /**

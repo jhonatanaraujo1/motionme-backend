@@ -444,3 +444,11 @@ Termos e Privacidade reescritos só com o que o produto faz (fal.ai fora do EEE,
 - **So afeta videos NOVOS:** a decisao fica gravada no job. Os ja feitos com marca mantem-na (a copia limpa privada existe em `clean_key`, se um dia se quiser trocar).
 - **Efeito lateral bom:** sem carimbo o ficheiro do fornecedor e guardado byte a byte (nao passa pelo ffmpeg) e deixa de haver a espera "A finalizar". Os formatos de publicacao (9:16, 4:5) continuam a ser recodificados.
 - **Nao e o aviso de IA:** a marca so dizia "MotionMe". Os termos prometem videos identificados como "Gerado por IA"; esse texto esta nas paginas do site e NAO dentro do ficheiro. Fica por resolver a parte (AI Act, art. 50.o; confirmar com advogado).
+
+## ADR-054 — 1 video = 4,99 EUR nos trends ate 8 s (V40, 25/12/2026)
+- **Decisao do fundador (VALIDACAO HUMANA, dinheiro):** "vai ser isso mesmo, 4,99" (proposta B do estudo de precos). `CHARACTER_REPLACE` passa de 130 para 100 moedas, o que o pacote de 4,99 EUR da. Os pacotes e o Stripe nao mudam: 100 / 500 / 1300 moedas = 1 / 5 / 13 videos.
+- **Trends com mais de 8 s:** linha propria `CHARACTER_REPLACE_LONG`, 130 moedas / 280c, exatamente como estavam. A 100 moedas ficavam abaixo da margem minima. A regra vive em `PersonPickPrice` (8 s) e vale para cobrar, mostrar (`pickCoins` na API de trends) e somar custos no Ops. O tipo de job nao muda. Desligar so os longos: `active = false` nessa linha.
+- **Custo guardado (215c):** ritmo mais caro ja medido (0,28 US$/s) x 8,04 s = 2,25 US$ = 2,11 EUR, mais folga. Margem 1,53x no pior pacote. Foi por isto que se avancou sem o video de teste.
+- **Por confirmar:** nenhum dos 6 trends de 6-8 s foi gerado com o H3 Max; falta ver se a cara fica reconhecivel e o custo real (`provider_costs`). Se um video de 8 s passar de 2,29 US$ (215c), rever o preco.
+- **Ecra:** os pacotes passam a contar o video recomendado (100 moedas), nao o da propria foto (65).
+- **Voltar atras:** `UPDATE job_prices SET coins = 130, est_provider_cost_cents = 280 WHERE job_type = 'CHARACTER_REPLACE';` pelo dono do schema.

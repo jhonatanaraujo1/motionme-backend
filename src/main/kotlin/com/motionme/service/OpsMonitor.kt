@@ -34,7 +34,7 @@ class OpsMonitor(private val jdbc: JdbcClient, private val alerts: OpsAlerts, pr
             "Mais de 20% dos vídeos falharam na última hora ($failed/$total). Possível problema no fornecedor. Os utilizadores foram estornados.")
 
         val spend = jdbc.sql(
-            """SELECT coalesce(sum(p.est_provider_cost_cents), 0) FROM generation_jobs j JOIN job_prices p ON p.job_type = j.job_type
+            """SELECT coalesce(sum(p.est_provider_cost_cents), 0) FROM generation_jobs j JOIN job_prices p ON p.job_type = ${PersonPickPrice.SQL_LINE_OF_JOB}
                WHERE j.created_at >= date_trunc('day', now()) AND j.status <> 'FAILED'""",
         ).query { rs, _ -> rs.getLong(1) }.single()
         if (spend > props.ops.dailySpendAlertCents) raise("daily_spend", "Gasto estimado em vídeos hoje: %d,%02d EUR".format(spend / 100, spend % 100),

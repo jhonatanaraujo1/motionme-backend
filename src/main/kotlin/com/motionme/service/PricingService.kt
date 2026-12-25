@@ -13,6 +13,23 @@ import org.springframework.stereotype.Service
 data class PriceLine(val jobType: String, val coins: Int, val estProviderCostCents: Int)
 data class Quote(val totalCoins: Int, val breakdown: Map<String, Int>)
 
+/**
+ * "No video do trend" tem DUAS linhas de preco, porque o fornecedor cobra por segundo (V40): ate [SHORT_SECONDS] s paga
+ * CHARACTER_REPLACE; acima disso paga CHARACTER_REPLACE_LONG. Duracao desconhecida = a mais cara (nunca abaixo da margem).
+ */
+object PersonPickPrice {
+    const val SHORT_SECONDS = 8
+    const val LONG = "CHARACTER_REPLACE_LONG"
+
+    fun line(durationSeconds: Int?): String =
+        if (durationSeconds != null && durationSeconds <= SHORT_SECONDS) JobType.CHARACTER_REPLACE.name else LONG
+
+    /** A mesma regra em SQL, para somar custos: a linha de preco do job `j` (tabela generation_jobs). */
+    const val SQL_LINE_OF_JOB =
+        "CASE WHEN j.job_type = 'CHARACTER_REPLACE' AND coalesce((SELECT t.duration_seconds FROM templates t WHERE t.id = j.template_id), 99) > $SHORT_SECONDS " +
+            "THEN '$LONG' ELSE j.job_type END"
+}
+
 @Service
 class PricingService(private val jdbc: JdbcClient) {
 
@@ -20,9 +37,11 @@ class PricingService(private val jdbc: JdbcClient) {
         jdbc.sql("SELECT job_type, coins, est_provider_cost_cents FROM job_prices WHERE active ORDER BY job_type")
             .query { rs, _ -> PriceLine(rs.getString(1), rs.getInt(2), rs.getInt(3)) }.list()
 
-    fun quote(type: JobType, withScenery: Boolean): Quote {
+    /** [durationSeconds] = duracao do trend; so conta para o CHARACTER_REPLACE (ver [PersonPickPrice]). */
+    fun quote(type: JobType, withScenery: Boolean, durationSeconds: Int? = null): Quote {
         val prices = lines().associate { it.jobType to it.coins }
-        val base = prices[type.name] ?: throw NotFoundException("No active price for $type")
+        val line = if (type == JobType.CHARACTER_REPLACE) PersonPickPrice.line(durationSeconds) else type.name
+        val base = prices[line] ?: throw NotFoundException("No active price for $type")
         val breakdown = linkedMapOf(type.name to base)
         if (withScenery) {
             breakdown["SCENERY_ADDON"] = prices["SCENERY_ADDON"] ?: throw NotFoundException("No active price for SCENERY_ADDON")

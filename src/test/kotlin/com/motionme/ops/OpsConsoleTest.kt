@@ -134,7 +134,7 @@ class OpsConsoleTest : IntegrationTestBase() {
             .andExpect(jsonPath("$.balance").value(8.94)).andExpect(jsonPath("$.currency").value("USD"))
             .andExpect(jsonPath("$.level").value("WARN")).andExpect(jsonPath("$.error").doesNotExist())
         val dupla = watcher.view().videosLeft.firstOrNull { it.jobType == "CHARACTER_REPLACE" }
-        if (dupla != null) assertEquals(3, dupla.videos, "8,94 USD x 0,955 / 2,80 EUR = 3 videos no pior caso")
+        if (dupla != null) assertEquals(3, dupla.videos, "8,94 USD x 0,955 / 2,15 EUR = 3 videos")
         assertTrue(seen.all { it.second == "Key $FAL_KEY" })
         // O mesmo valor outra vez nao cria outra linha; um valor diferente cria.
         watcher.refreshBalance(force = true)

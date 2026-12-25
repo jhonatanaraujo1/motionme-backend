@@ -24,9 +24,9 @@ app:
     access-key: test-access
     secret-key: test-secret-key
     path-style: true
-  # Os testes de arquivo usam bytes falsos de video: sem ffmpeg para a marca. Os testes da marca ligam-na por classe.
+  # Igual a producao: so a previa gratis leva marca. Os testes de arquivo usam bytes falsos de video e pedem a marca job a job.
   watermark:
-    mode: OFF
+    mode: PREVIEW
   media:
     ffmpeg-path: ffmpeg
     ffmpeg-required: false

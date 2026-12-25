@@ -57,7 +57,7 @@ app:
   person-pick:
     engine: ${PERSON_PICK_ENGINE:FAL}
   watermark:
-    mode: ${WATERMARK_MODE:ALL}
+    mode: ${WATERMARK_MODE:PREVIEW}
   magic-hour:
     api-key: ${MAGICHOUR_API_KEY:}
     model: ${MAGICHOUR_MODEL:minimax-h3}

@@ -76,10 +76,11 @@ data class AppProperties(
         enum class Engine { FAL, MAGICHOUR, OFF }
     }
     /**
-     * Marca "MotionMe" queimada no video (WATERMARK_MODE). ALL = em todos os videos (pedido do fundador, 20/12/2026);
-     * PREVIEW = so na previa gratis; OFF = em nenhum. Mudar so afeta jobs NOVOS: a decisao fica gravada no job.
+     * Marca "MotionMe" queimada no video (WATERMARK_MODE). PREVIEW = so na previa gratis, o video pago sai limpo
+     * (pedido do fundador, 25/12/2026, ADR-053); ALL = em todos; OFF = em nenhum.
+     * Mudar so afeta jobs NOVOS: a decisao fica gravada no job.
      */
-    data class Watermark(val mode: Mode = Mode.ALL) {
+    data class Watermark(val mode: Mode = Mode.PREVIEW) {
         enum class Mode { ALL, PREVIEW, OFF }
     }
     /**

@@ -436,3 +436,11 @@ Termos e Privacidade reescritos só com o que o produto faz (fal.ai fora do EEE,
 - Privacidade: `request_log` guarda so a rota-modelo (sem IP, sem utilizador, sem query), 30 dias; `email_log` mascara o destinatario e nunca guarda o texto; os erros passam por `Scrub` (emails, chaves e links assinados).
 - Copia diaria em SQL (`COPY`) numa so fotografia, relida e comparada por SHA-256 antes de contar como boa. O restauro e manual (runbook), de proposito.
 - Nada aqui gasta dinheiro: carregar saldo no fal continua a ser feito por uma pessoa no site do fal (VALIDACAO HUMANA).
+
+## ADR-053 — Videos pagos sem marca de agua (25/12/2026)
+- **Pedido do fundador:** "tira a marca de agua dos videos pagos". Substitui a parte da marca da ADR-049 (que a punha tambem nos pagos).
+- **Decisao:** `WATERMARK_MODE` passa a ter `PREVIEW` por defeito: o video pago sai limpo, a previa gratis (hoje desligada) continua com marca. Voltar atras: `WATERMARK_MODE=ALL`, sem mexer no codigo.
+- **Porque:** quem paga na Magic Hour, Viggle e Pollo recebe o video sem marca (estudo de precos, 24/12/2026).
+- **So afeta videos NOVOS:** a decisao fica gravada no job. Os ja feitos com marca mantem-na (a copia limpa privada existe em `clean_key`, se um dia se quiser trocar).
+- **Efeito lateral bom:** sem carimbo o ficheiro do fornecedor e guardado byte a byte (nao passa pelo ffmpeg) e deixa de haver a espera "A finalizar". Os formatos de publicacao (9:16, 4:5) continuam a ser recodificados.
+- **Nao e o aviso de IA:** a marca so dizia "MotionMe". Os termos prometem videos identificados como "Gerado por IA"; esse texto esta nas paginas do site e NAO dentro do ficheiro. Fica por resolver a parte (AI Act, art. 50.o; confirmar com advogado).

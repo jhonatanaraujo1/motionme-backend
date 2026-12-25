@@ -115,7 +115,9 @@ abstract class IntegrationTestBase {
 
     companion object {
         // Container unico por JVM: reaproveitado por todas as classes de teste.
-        internal val postgres = PostgreSQLContainer("postgres:16-alpine").apply { start() }
+        // Cada contexto Spring dos testes abre o seu pool (20); com 5 ou mais contextos os 100 por defeito esgotavam-se.
+        internal val postgres = PostgreSQLContainer("postgres:16-alpine")
+            .apply { withCommand("postgres", "-c", "fsync=off", "-c", "max_connections=300"); start() }
         const val RUNTIME_USER = "motionme_app"
         const val RUNTIME_PASSWORD = "test-only-runtime-pass-0123456789"
 

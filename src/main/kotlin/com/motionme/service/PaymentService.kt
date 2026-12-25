@@ -6,6 +6,7 @@ import com.motionme.email.EmailService
 import com.motionme.exception.BadRequestException
 import com.motionme.exception.ExternalServiceException
 import com.motionme.exception.NotFoundException
+import com.stripe.exception.InvalidRequestException
 import com.stripe.exception.StripeException
 import com.stripe.model.checkout.Session
 import com.stripe.net.RequestOptions
@@ -25,6 +26,9 @@ data class PaymentView(
     val id: UUID, val packageName: String, val coins: Int, val amountCents: Int, val currency: String,
     val status: String, val createdAt: java.time.Instant, val paidAt: java.time.Instant?, val withdrawalWaiverAt: java.time.Instant?,
 )
+
+/** Primeira versao da API do Stripe com `branding_settings` no Checkout. */
+internal const val BRANDING_API_VERSION = "2025-09-30.clover"
 
 enum class FulfillResult { CREDITED, ALREADY_PAID, NOT_PAID_YET, UNKNOWN_PAYMENT, MISMATCH }
 
@@ -82,14 +86,8 @@ class PaymentService(
         ).param("id", paymentId).param("u", userId).param("p", packageId).param("c", coins)
             .param("a", priceCents).param("cur", currency).update()
 
-        val params = checkoutParams(paymentId, name, coins, priceCents, currency)
-        val options = RequestOptions.builder()
-            .setApiKey(props.stripe.secretKey)
-            .setIdempotencyKey("checkout-$paymentId")
-            .build()
-
         return try {
-            val session = Session.create(params, options)
+            val session = openSession(paymentId) { brand -> checkoutParams(paymentId, name, coins, priceCents, currency, brand) }
             jdbc.sql("UPDATE payments SET stripe_session_id = :s WHERE id = :id")
                 .param("s", session.id).param("id", paymentId).update()
             session.url
@@ -100,9 +98,31 @@ class PaymentService(
         }
     }
 
+    /**
+     * Abre a sessao com o nome desta app no topo da pagina (a conta Stripe e partilhada e mostraria o nome dela).
+     * O nome e um extra: se o Stripe recusar o pedido, repete sem ele e a compra segue. Outros erros sobem tal como estao.
+     */
+    private fun openSession(paymentId: UUID, params: (brand: String?) -> SessionCreateParams): Session {
+        fun options(key: String) = RequestOptions.builder().setApiKey(props.stripe.secretKey).setIdempotencyKey(key)
+        val brand = props.brandName.filterNot { it.isISOControl() }.trim()
+        if (brand.isNotEmpty()) {
+            try {
+                // `branding_settings` so existe a partir desta versao da API; a biblioteca fixa uma anterior. Vale so para este pedido.
+                val branded = RequestOptions.RequestOptionsBuilder
+                    .unsafeSetStripeVersionOverride(options("checkout-$paymentId"), BRANDING_API_VERSION).build()
+                return Session.create(params(brand), branded)
+            } catch (e: InvalidRequestException) {
+                log.warn("event=checkout_brand_refused payment={} code={} param={}: a repetir sem o nome da app", paymentId, e.code, e.param)
+            }
+        }
+        // Chave diferente: a mesma chave com outros parametros seria recusada pelo Stripe.
+        return Session.create(params(null), options("checkout-$paymentId-plain").build())
+    }
+
     /** Parametros do Checkout. Separado de createCheckout para se poder testar (marca da app, valores) sem chamar o Stripe. */
-    internal fun checkoutParams(paymentId: UUID, name: String, coins: Int, priceCents: Int, currency: String): SessionCreateParams {
+    internal fun checkoutParams(paymentId: UUID, name: String, coins: Int, priceCents: Int, currency: String, brand: String? = null): SessionCreateParams {
         return SessionCreateParams.builder()
+            .apply { if (brand != null) putExtraParam("branding_settings", mapOf("display_name" to brand)) }
             .setMode(SessionCreateParams.Mode.PAYMENT)
             // Metodos (cartao, MB WAY, Multibanco) vem do Dashboard do Stripe: ativar la. Multibanco e assincrono,
             // o credito so ocorre em checkout.session.async_payment_succeeded (ja tratado).

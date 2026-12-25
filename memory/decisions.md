@@ -462,3 +462,11 @@ Termos e Privacidade reescritos só com o que o produto faz (fal.ai fora do EEE,
 - **NAO muda com o nome:** `StripeOrigin.VALUE` ("motionme"), que separa os pagamentos desta app dos do OneAppFit na conta partilhada. Muda-lo fazia perder pagamentos.
 - **Travao:** `tests/brand.test.ts` falha se alguem voltar a escrever o nome ou o dominio num ecra; `RenameDayTest` faz a troca com o `application.yml` verdadeiro.
 - **Por resolver:** a pagina de pagamento do Stripe mostra "ONE APP Tech" (nome da conta). Mudar por sessao pede `branding_settings` (API 2025-09-30; a stripe-java 28.1.0 nao o traz). VALIDACAO HUMANA.
+
+## ADR-056 - A pagina de pagamento mostra o nome da app (2026-12-25)
+**Decisao do fundador:** mostrar o nome da app no Checkout em vez de "ONE APP Tech", sem mexer na conta Stripe (partilhada com o OneAppFit). Fecha o ponto pendente do ADR-055.
+- Cada sessao de Checkout leva `branding_settings.display_name` = `APP_BRAND_NAME`: muda sozinho no dia da troca de nome.
+- O campo so existe desde a versao `2025-09-30.clover` da API; o stripe-java 28.1.0 fixa uma anterior. A versao nova vale so para este pedido (webhooks e leituras ficam como estavam), para nao atualizar a biblioteca inteira.
+- Se o Stripe recusar o pedido (400), repete sem o nome e com outra chave de idempotencia; log `event=checkout_brand_refused`. Avarias (5xx/rede) nao repetem: o pagamento fica FAILED como antes.
+- Limite: o Stripe diz que o nome do negocio continua a aparecer nos termos, recibos e outros sitios. O extrato do cartao tambem nao muda.
+- Testes: `CheckoutBrandTest`. Por confirmar ao vivo: abrir uma compra real e ver o nome no topo (abrir sem pagar nao custa nada).

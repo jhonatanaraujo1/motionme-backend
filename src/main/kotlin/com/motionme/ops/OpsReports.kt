@@ -121,7 +121,7 @@ class OpsReports(private val jdbc: JdbcClient, private val fal: FalAccountWatche
         val byModel = jdbc.sql("SELECT endpoint_id, count(*), sum(cost), avg(cost), max(cost) FROM provider_costs WHERE occurred_at >= now() - interval '30 days' GROUP BY 1 ORDER BY 3 DESC")
             .query { rs, _ -> CostByModel(rs.getString(1), rs.getLong(2), rs.getDouble(3), rs.getDouble(4), rs.getDouble(5)) }.list()
         val byType = jdbc.sql(
-            """SELECT j.job_type, count(*), sum(c.usd), avg(c.usd), max(c.usd), max(p.est_provider_cost_cents), max(p.coins)
+            """SELECT ${com.motionme.service.PersonPickPrice.SQL_LINE_OF_JOB}, count(*), sum(c.usd), avg(c.usd), max(c.usd), max(p.est_provider_cost_cents), max(p.coins)
                FROM generation_jobs j JOIN $COST_PER_REQUEST c ON c.request_id = $JOB_REQUEST LEFT JOIN job_prices p ON p.job_type = ${com.motionme.service.PersonPickPrice.SQL_LINE_OF_JOB}
                WHERE j.created_at >= now() - interval '90 days' GROUP BY 1 ORDER BY 3 DESC""",
         ).query { rs, _ -> CostByType(rs.getString(1), rs.getLong(2), rs.getDouble(3), rs.getDouble(4), rs.getDouble(5), rs.intOrNull(6), rs.intOrNull(7)) }.list()
@@ -130,7 +130,7 @@ class OpsReports(private val jdbc: JdbcClient, private val fal: FalAccountWatche
                AND NOT EXISTS (SELECT 1 FROM generation_jobs j WHERE $JOB_REQUEST = c.request_id)""",
         ) { it.getDouble(1) }
         val recent = jdbc.sql(
-            """SELECT c.occurred_at, c.endpoint_id, c.cost, j.job_type, CASE WHEN u.deleted_at IS NULL THEN u.email END
+            """SELECT c.occurred_at, c.endpoint_id, c.cost, ${com.motionme.service.PersonPickPrice.SQL_LINE_OF_JOB}, CASE WHEN u.deleted_at IS NULL THEN u.email END
                FROM provider_costs c LEFT JOIN generation_jobs j ON $JOB_REQUEST = c.request_id LEFT JOIN users u ON u.id = j.user_id
                ORDER BY c.occurred_at DESC LIMIT 50""",
         ).query { rs, _ -> CostRow(rs.instant(1), rs.getString(2), rs.getDouble(3), rs.getString(4), rs.getString(5)) }.list()
@@ -239,7 +239,7 @@ class OpsReports(private val jdbc: JdbcClient, private val fal: FalAccountWatche
         const val DAYS = "generate_series($TODAY - 29, $TODAY, interval '1 day') AS d"
         const val BACKUP_COLUMNS = "SELECT id, file_name, status, trigger_type, size_bytes, table_count, row_count, error, started_at, finished_at, deleted_at IS NOT NULL FROM backup_dumps"
         /** O id do pedido no fal, sem o prefixo do adapter (swap:, rc:). */
-        const val JOB_REQUEST = "regexp_replace(j.provider_job_id, '^[a-z]+:', '')"
+        const val JOB_REQUEST = ProviderRequest.OF_JOB
         const val COST_PER_REQUEST = "(SELECT request_id, sum(cost) AS usd FROM provider_costs GROUP BY request_id)"
 
         fun windows(column: String) = "count(*) FILTER (WHERE $column >= $MIDNIGHT), count(*) FILTER (WHERE $column >= now() - interval '7 days'), count(*) FILTER (WHERE $column >= now() - interval '30 days')"

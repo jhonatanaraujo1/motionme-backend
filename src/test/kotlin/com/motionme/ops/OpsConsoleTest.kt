@@ -198,6 +198,77 @@ class OpsConsoleTest : IntegrationTestBase() {
             .andExpect(jsonPath("$[?(@.id=='$big')].paidCents").value(499)).andExpect(jsonPath("$[?(@.id=='$small')].falUsd").value(0.47))
     }
 
+    /** Video "No video do trend" num trend so deste teste (os do catalogo sao apagados e recriados por outras classes). */
+    private fun trendJob(user: UUID, request: String, seconds: Int, coins: Int): UUID = job(user, request, coins = coins).also { id ->
+        val template = UUID.randomUUID(); val person = UUID.randomUUID()
+        ownerJdbc.sql(
+            """INSERT INTO templates (id, slug, title, category, preview_url, reference_storage_key, duration_seconds, rights_basis, active)
+               VALUES (:t, :s, 'Custo de teste', 'danca', 'https://cdn.example.com/x.mp4', 'template/x/ref.mp4', :d, 'Producao propria de teste', false)""",
+        ).param("t", template).param("s", "custo-$template").param("d", seconds).update()
+        ownerJdbc.sql("INSERT INTO template_people (id, template_id, position, label, thumb_path, point_x, point_y, point_seconds) VALUES (:p, :t, 1, 'Pessoa', '/pessoas/custo-teste.jpg', 10, 10, 0)")
+            .param("p", person).param("t", template).update()
+        jdbc.sql("UPDATE generation_jobs SET job_type = 'CHARACTER_REPLACE', reference_video_asset_id = NULL, template_id = :t, target_person_id = :p WHERE id = :id")
+            .param("t", template).param("p", person).param("id", id).update()
+    }
+
+    @Test
+    fun `each video shows what it really cost, what it earned and what was left`() {
+        val buyer = newUser(); val gifted = newUser()
+        fund(buyer, 100) // paga 4,99 EUR: 366,22 c liquidos, 3,6622 c por moeda
+        val short = "req-${UUID.randomUUID()}"; val long = "req-${UUID.randomUUID()}"; val lost = "req-${UUID.randomUUID()}"; val free = "req-${UUID.randomUUID()}"
+        val a = trendJob(buyer, "rc:$short", 8, 100)
+        val b = trendJob(buyer, "rc:$long", 10, 130)
+        val failedPaid = job(buyer, lost, status = "FAILED"); val neverSent = job(buyer, null, status = "FAILED"); val pending = job(buyer, "req-${UUID.randomUUID()}")
+        val noPurchase = job(gifted, free, "MOTION_TRANSFER_STD", coins = 40)
+        events = "[" + listOf(event(short, "1.80"), event(long, "3.10"), event(lost, "1.00"), event(free, "0.60")).joinToString(",") + "]"
+        assertEquals(4, watcher.syncCosts())
+
+        val r = ops("/video-costs?days=1&limit=5000").andExpect(status().isOk)
+        fun row(id: UUID, field: String) = jsonPath("$.videos[?(@.id=='$id')].$field")
+        // 1,80 US$ x 0,955 = 171,9 c; rendeu 366,22 c; sobraram 194,32 c
+        r.andExpect(row(a, "line").value("CHARACTER_REPLACE")).andExpect(row(a, "seconds").value(8)).andExpect(row(a, "expectedCents").value(215))
+        fun number(id: UUID, field: String) = com.jayway.jsonpath.JsonPath.read<List<Double?>>(r.andReturn().response.contentAsString, "$.videos[?(@.id=='$id')].$field").single()
+        assertEquals(171.9, number(a, "costCents")!!, 0.01); assertEquals(366.22, number(a, "netCents")!!, 0.01); assertEquals(194.32, number(a, "leftCents")!!, 0.01)
+        r.andExpect(row(b, "line").value("CHARACTER_REPLACE_LONG")).andExpect(row(b, "expectedCents").value(280))
+        assertEquals(-95.5, number(failedPaid, "leftCents")!!, 0.01, "falhou mas o fal cobrou: e perda, as moedas foram devolvidas")
+        assertEquals(0.0, number(neverSent, "costCents")!!, 0.0, "nunca chegou ao fal: custou zero")
+        assertEquals(null, number(pending, "costCents"), "por apurar nao e zero")
+        assertEquals(null, number(pending, "leftCents"))
+        assertEquals(-57.3, number(noPurchase, "leftCents")!!, 0.01, "moedas sem compra nao sao receita")
+
+        // Trends curtas e longas nunca se misturam na media; acima do previsto fica assinalado.
+        r.andExpect(jsonPath("$.byLine[?(@.key=='CHARACTER_REPLACE')].costed").value(1)).andExpect(jsonPath("$.byLine[?(@.key=='CHARACTER_REPLACE')].aboveExpected").value(0))
+            .andExpect(jsonPath("$.byLine[?(@.key=='CHARACTER_REPLACE_LONG')].aboveExpected").value(1))
+            .andExpect(jsonPath("$.totals.costed").value(4))
+        val total = com.jayway.jsonpath.JsonPath.read<Double>(r.andReturn().response.contentAsString, "$.totals.costCents")
+        assertEquals((1.80 + 3.10 + 1.00 + 0.60) * 95.5, total, 0.01)
+        ops("/fal").andExpect(jsonPath("$.byType[?(@.jobType=='CHARACTER_REPLACE_LONG')].avgUsd").value(3.10)).andExpect(jsonPath("$.byType[?(@.jobType=='CHARACTER_REPLACE')].avgUsd").value(1.80))
+        r.andReturn().response.contentAsString.let { assertTrue("@test.local" !in it, "sem dados pessoais") }
+        mvc.perform(get("/api/v1/ops/video-costs")).andExpect(status().isUnauthorized)
+    }
+
+    @Test
+    fun `coins given for free lower what each coin is worth`() {
+        val u = newUser(); fund(u, 100)
+        ownerJdbc.sql("INSERT INTO ledger_entries (user_id, kind, amount, balance_after, idempotency_key) VALUES (:u, 'ADJUSTMENT', 100, 200, :k)").param("u", u).param("k", "gift:$u").update()
+        val id = job(u, null, coins = 100)
+        val body = ops("/video-costs?days=1&limit=5000").andReturn().response.contentAsString
+        assertEquals(183.11, com.jayway.jsonpath.JsonPath.read<List<Double>>(body, "$.videos[?(@.id=='$id')].netCents").single(), 0.01)
+    }
+
+    @Test
+    fun `the cost arrives minutes after the video, and fal is left alone when nothing is waiting`() {
+        jdbc.sql("UPDATE generation_jobs SET updated_at = now() - interval '3 hours' WHERE provider = 'fal'").update()
+        seen.clear()
+        assertEquals(0, watcher.catchUp()); assertTrue(seen.isEmpty(), "sem videos a espera nao ha pedidos")
+        val request = "req-${UUID.randomUUID()}"; val id = job(newUser(), "rc:$request")
+        jdbc.sql("UPDATE generation_jobs SET provider = 'fal', updated_at = now() WHERE id = :id").param("id", id).update()
+        assertEquals(0, watcher.catchUp(), "o fal ainda nao fechou a conta")
+        events = "[" + event(request, "1.50") + "]"
+        assertEquals(1, watcher.catchUp())
+        seen.clear(); assertEquals(0, watcher.catchUp()); assertTrue(seen.isEmpty(), "custo ja guardado: para de perguntar")
+    }
+
     // ---------- contas, trafego, erros, emails ----------
 
     @Test

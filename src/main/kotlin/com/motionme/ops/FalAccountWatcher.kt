@@ -100,6 +100,22 @@ class FalAccountWatcher(
         return events.size
     }
 
+    /**
+     * Custo quase na hora: enquanto houver um video acabado ha menos de 2 horas sem custo, pergunta ao fal de 2 em 2 minutos.
+     * Sem videos a espera nao faz nenhum pedido. Devolve quantos custos chegaram.
+     */
+    @Scheduled(fixedDelay = 120_000, initialDelay = 90_000)
+    fun catchUp(): Int = try {
+        val waiting = jdbc.sql(
+            """SELECT EXISTS (SELECT 1 FROM generation_jobs j WHERE j.provider = 'fal' AND j.status IN ('SUCCEEDED', 'FAILED') AND j.provider_job_id IS NOT NULL
+                 AND j.updated_at >= now() - interval '2 hours' AND NOT EXISTS (SELECT 1 FROM provider_costs c WHERE c.request_id = ${ProviderRequest.OF_JOB}))""",
+        ).query { rs, _ -> rs.getBoolean(1) }.single()
+        if (waiting) syncCosts() else 0
+    } catch (e: Exception) {
+        log.error("event=fal_catch_up_failed", e)
+        0
+    }
+
     /** Devolve a chave do alerta emitido (para testes). */
     fun check(): String? {
         val v = view()

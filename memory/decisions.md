@@ -482,3 +482,13 @@ Termos e Privacidade reescritos só com o que o produto faz (fal.ai fora do EEE,
 - **Ecra:** com um video em curso, a compra abre em "So este video" e os combos vem depois. O preco em euros so aparece se se puder mesmo pagar esse valor por um video. A escolha de qualidade so aparece se "Normal" ficar mesmo mais barata (`normalIsCheaper`).
 - **"Normal" a 1,99 EUR (V42):** o fundador viu que "Normal" (40 moedas, 720p) se pagava ao mesmo preco que a maxima (3,00 EUR) e decidiu: "Sim, a 1,99 EUR". Pacote `NORMAL_1`, 40 moedas. Sobram cerca de 0,65 EUR por video (131 c liquidos menos 65 c de custo estimado), antes de imposto, anuncios e custos fixos.
 - **Voltar atras:** `UPDATE coin_packages SET active = false WHERE code IN ('NORMAL_1', 'FOTO_1', 'TREND_LONGO_1');` pelo dono do schema. Compras ja feitas ficam validas.
+
+## ADR-058 - Custo real por video, com o que sobrou (2026-12-25)
+**Pedido do fundador:** ver quanto cada video custou de verdade, logo depois de gerado, guardar e usar para analise.
+- **O custo ja era guardado** (`provider_costs`, V39): vem da faturacao do fal, por pedido, e liga-se ao video por `provider_job_id`. Faltava a analise.
+- **Quase na hora:** `FalAccountWatcher.catchUp` pergunta ao fal de 2 em 2 minutos enquanto houver um video acabado ha menos de 2 horas sem custo; sem videos a espera nao faz pedidos. Quanto tempo o fal demora a fechar a conta de um pedido NAO foi medido.
+- **`GET /api/v1/ops/video-costs?days=&limit=`** (`VideoCosts`): por video, por tipo e por trend; custo real, previsto, rendeu, sobrou. Sem email nem conta. Painel: Ops > MotionMe > Custo por video, com ficheiro para Excel.
+- **"Rendeu"** = moedas gastas x valor liquido (sem IVA nem taxa do pagamento) de cada moeda desse cliente = o que pagou / TODAS as moedas que recebeu. Moedas oferecidas nao sao receita e baixam o valor. Video falhado e previa gratis renderam zero, mesmo que o fal tenha cobrado.
+- **Sem custo ainda = nulo, nunca zero.** Entram nas somas so os videos com custo apurado.
+- **Trends ate 8 s e acima de 8 s aparecem separadas** (tambem em `/ops/fal`): antes a media juntava as duas e escondia se os 4,99 EUR aguentam.
+- **Cambio fixo** (`app.ops.usd-to-eur`, 0,955): serve para comparar com o previsto; nao e contabilidade.

@@ -21,13 +21,20 @@ data class BackupLink(val url: String)
  */
 @RestController
 @RequestMapping("/api/v1/ops")
-class OpsController(private val reports: OpsReports, private val fal: FalAccountWatcher, private val backups: BackupService) {
+class OpsController(private val reports: OpsReports, private val costs: VideoCosts, private val fal: FalAccountWatcher, private val backups: BackupService) {
 
     @GetMapping("/overview")
     fun overview(): ResponseEntity<Overview> { fal.refreshBalance(); return fresh(reports.overview()) }
 
     @GetMapping("/fal")
     fun fal(): ResponseEntity<FalReport> { fal.refreshBalance(); return fresh(reports.falReport()) }
+
+    /** Custo real, previsto e o que sobrou, video a video. Vai buscar primeiro o que o fal ja fechou. */
+    @GetMapping("/video-costs")
+    fun videoCosts(@RequestParam(defaultValue = "90") days: Int, @RequestParam(defaultValue = "1000") limit: Int): ResponseEntity<VideoCostReport> {
+        fal.catchUp()
+        return fresh(costs.report(days.coerceIn(1, 3650), limit.coerceIn(1, 5000)))
+    }
 
     /** Leve: e o que fica sempre a vista no topo do painel. */
     @GetMapping("/fal/balance")

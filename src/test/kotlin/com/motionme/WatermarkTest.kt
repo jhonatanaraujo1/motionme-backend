@@ -36,6 +36,7 @@ class WatermarkGraphTest {
     @Test
     fun `a new brand name never stamps the old logo`() {
         assertEquals("/watermark/motionme.png", exporterWithFfmpeg("MotionMe").logoResource())
+        assertEquals("/watermark/selfiemotion.png", exporterWithFfmpeg("SelfieMotion").logoResource())
         assertEquals("/watermark/simbolo.png", exporterWithFfmpeg("Baila").logoResource())
         val old = VideoExporter::class.java.getResourceAsStream("/watermark/motionme.png").use { ImageIO.read(it) }
         val symbol = VideoExporter::class.java.getResourceAsStream("/watermark/simbolo.png").use { ImageIO.read(it) }

@@ -462,6 +462,7 @@ Termos e Privacidade reescritos só com o que o produto faz (fal.ai fora do EEE,
 - **NAO muda com o nome:** `StripeOrigin.VALUE` ("motionme"), que separa os pagamentos desta app dos do OneAppFit na conta partilhada. Muda-lo fazia perder pagamentos.
 - **Travao:** `tests/brand.test.ts` falha se alguem voltar a escrever o nome ou o dominio num ecra; `RenameDayTest` faz a troca com o `application.yml` verdadeiro.
 - **Resolvido no ADR-056:** a pagina de pagamento do Stripe mostrava "ONE APP Tech" (nome da conta).
+- **Nome escolhido pelo fundador (2026-12-25): SelfieMotion, em `selfiemotion.com`** (comprado na GoDaddy). Logotipo da marca de agua em `watermark/selfiemotion.png`. O nome so muda quando as variaveis mudarem (passos no `deploy-runbook.md`). Marca registada: por confirmar no registo europeu.
 
 ## ADR-056 - A pagina de pagamento mostra o nome da app (2026-12-25)
 **Decisao do fundador:** mostrar o nome da app no Checkout em vez de "ONE APP Tech", sem mexer na conta Stripe (partilhada com o OneAppFit). Fecha o ponto pendente do ADR-055.

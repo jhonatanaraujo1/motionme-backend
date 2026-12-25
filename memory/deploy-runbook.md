@@ -46,13 +46,14 @@ Os ficheiros (fotos e videos) estao no bucket e nao entram na copia.
 
 ## Dia da troca de nome e dominio (ADR-055)
 Pela ordem. "Fundador" = conta, dinheiro ou segredo.
+**Valores (2026-12-25):** nome `SelfieMotion`, endereco `https://selfiemotion.com` (sem `www`; o `www` redireciona). Dominio comprado na GoDaddy; o DNS gere-se la. Nao mudar o passo 3 antes de o endereco abrir: o regresso do pagamento segue-o.
 1. **Dominio (fundador):** comprar. Na Vercel, projeto do site > Domains: juntar o dominio e por o DNS que ela pedir. Escolher um so endereco principal (com ou sem `www`) e usa-lo igual nos passos 2 e 3.
 2. **Vercel, variaveis:** `NEXT_PUBLIC_BRAND_NAME` = nome novo; `NEXT_PUBLIC_SITE_URL` = `https://dominio`. Depois Redeploy (sem ele nada muda).
 3. **Railway, motionme-backend:** `APP_BRAND_NAME` = nome novo; `APP_PUBLIC_URL` = `https://dominio`. As de Stripe, CORS e `EMAIL_FROM` podem ficar como estao.
    Confirmar no log de arranque: `event=site_address brand="..." site=https://dominio checkout_return=https://dominio/?checkout=success` e `event=email_sender ... valid=true`.
 4. **Resend (fundador):** juntar o dominio, por os registos DNS e esperar por "verified". A chave `RESEND_API_KEY` tem de poder enviar por esse dominio.
 5. **Dados legais, Vercel (fundador):** `NEXT_PUBLIC_LEGAL_NAME`, `NEXT_PUBLIC_LEGAL_NIF`, `NEXT_PUBLIC_LEGAL_ADDRESS`, `NEXT_PUBLIC_CONTACT_EMAIL`. O aviso "Versao de trabalho" esta em `web/src/components/LegalLayout.tsx` e so sai com a revisao feita.
-6. **Stripe (fundador):** ligar MB WAY e Multibanco (o site ja os anuncia). O webhook aponta ao Railway: nao muda.
+6. **Stripe:** MB WAY e Multibanco ja estao ligados (fundador, 2026-12-25). O webhook aponta ao Railway: nao muda.
 7. **fal (fundador):** carregar saldo.
 8. **Prova final, com uma conta nova:** registo > email chega > confirmar > comprar 4,99 EUR > voltar ao site certo > gerar 1 video. So depois anuncios.
 Opcional: `src/main/resources/watermark/<nome>.png` (520x120, nome em minusculas so com a-z e 0-9) para a marca de agua levar o nome novo.

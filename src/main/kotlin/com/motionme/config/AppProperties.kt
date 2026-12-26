@@ -39,7 +39,8 @@ data class AppProperties(
     /** Origens aceites pela API: o site atual e as que CORS_ALLOWED_ORIGINS acrescentar. */
     val corsOrigins: List<String> get() = (listOfNotNull(siteBase) + cors.allowedOrigins.map { it.trim() }.filter { it.isNotEmpty() }).distinct()
 
-    data class Email(val provider: String, val resendApiKey: String, val from: String)
+    /** replyTo (EMAIL_REPLY_TO): caixa que recebe as respostas dos clientes. Vazio = os emails nao pedem resposta. */
+    data class Email(val provider: String, val resendApiKey: String, val from: String, val replyTo: String = "")
     data class Jwt(val secret: String, val ttlMinutes: Long, val refreshIdleDays: Long, val refreshMaxDays: Long)
     data class Cors(val allowedOrigins: List<String>)
     data class Stripe(val secretKey: String, val webhookSecret: String, val successUrl: String, val cancelUrl: String)

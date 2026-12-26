@@ -30,6 +30,7 @@ class EmailVerificationTest : IntegrationTestBase() {
         assertFalse(body.contains("token"), "register must not hand out a session")
         val mail = assertNotNull(mailbox.awaitMail(e))
         assertTrue(mail.text.contains("http://localhost:3000/verify-email?token="))
+        assertTrue(assertNotNull(mail.html).contains("href=\"http://localhost:3000/verify-email?token=${mailbox.tokenOf(mail)}\""))
     }
 
     @Test

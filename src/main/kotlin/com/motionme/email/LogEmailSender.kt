@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component
 class LogEmailSender : EmailSender {
     private val log = LoggerFactory.getLogger(javaClass)
 
-    override fun send(to: String, subject: String, text: String) {
+    override fun send(to: String, subject: String, text: String, html: String?) {
         log.info("[DEV EMAIL] to={} subject={}\n{}", to, subject, text)
     }
 }

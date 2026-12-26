@@ -62,7 +62,7 @@ class PortugalMarketTest : IntegrationTestBase() {
         assertEquals(com.motionme.service.FulfillResult.CREDITED, payments.fulfill(pay, "cs_x_$pay", 499, "eur", "paid"))
         val mail = mailbox.awaitMail("$u@test.local")
         assertTrue(mail != null, "confirmation email expected")
-        assertTrue(mail.text.contains("4,99 EUR"))
+        assertTrue(mail.text.contains("4,99 €"))
         assertTrue(mail.text.contains("livre resolução"))
         assertTrue(mail.text.contains(pay.toString()))
         assertEquals(com.motionme.service.FulfillResult.ALREADY_PAID, payments.fulfill(pay, "cs_x_$pay", 499, "eur", "paid"))

@@ -69,6 +69,8 @@ app:
     resend-api-key: ${RESEND_API_KEY:}
     # Vazio = "Marca <no-reply@dominio>", tirado de APP_PUBLIC_URL (SiteAddress).
     from: ${EMAIL_FROM:}
+    # Caixa que recebe as respostas dos clientes. Vazio = os emails dizem que o endereco nao recebe respostas.
+    reply-to: ${EMAIL_REPLY_TO:}
   jwt:
     secret: ${JWT_SECRET}
     ttl-minutes: 15

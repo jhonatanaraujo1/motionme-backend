@@ -34,6 +34,16 @@ class ResendEmailSenderTest {
     }
 
     @Test
+    fun `html and reply-to are only sent when they exist`() {
+        val so = ResendEmailSender.payload("B <no-reply@b.pt>", null, "a@x.pt", "Assunto", "texto", null)
+        assertEquals(setOf("from", "to", "subject", "text"), so.keys)
+        val completo = ResendEmailSender.payload("B <no-reply@b.pt>", "ola@b.pt", "a@x.pt", "Assunto", "texto", "<p>x</p>")
+        assertEquals("<p>x</p>", completo["html"])
+        assertEquals("ola@b.pt", completo["reply_to"])
+        assertEquals("texto", completo["text"])
+    }
+
+    @Test
     fun `an unreadable error body still reports the status`() {
         assertEquals("Resend responded HTTP 500", ResendEmailSender.describeError(500, "<html>boom</html>"))
         assertEquals("Resend responded HTTP 401", ResendEmailSender.describeError(401, null))

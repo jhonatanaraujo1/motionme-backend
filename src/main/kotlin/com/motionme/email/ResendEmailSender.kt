@@ -22,6 +22,8 @@ class ResendEmailSender(props: AppProperties) : EmailSender {
     // EMAIL_FROM por preencher: o remetente sai do dominio do site (null em vercel.app, onde nao se pode enviar).
     private val from = normalizeFrom(props.email.from).let { if (isValidFrom(it)) it else SiteAddress.sender(props.publicUrl, props.brandName) ?: it }
     internal val sender: String get() = from
+    // Opcional: a caixa onde caem as respostas dos clientes. Um valor mal escrito e ignorado (o Resend recusava o email inteiro).
+    private val replyTo = normalizeFrom(props.email.replyTo).takeIf { isValidFrom(it) }
     private val gson = Gson()
     private val http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build()
 
@@ -33,10 +35,11 @@ class ResendEmailSender(props: AppProperties) : EmailSender {
             // Nao derruba a app (os videos continuam a funcionar), mas grita: sem email ninguem novo consegue confirmar a conta.
             log.error("event=email_from_invalid EMAIL_FROM must be 'email@domain' or 'Name <email@domain>': every e-mail will be rejected")
         }
+        if (replyTo == null && props.email.replyTo.isNotBlank()) log.error("event=email_reply_to_invalid EMAIL_REPLY_TO is not an e-mail address: ignored")
     }
 
-    override fun send(to: String, subject: String, text: String) {
-        val body = gson.toJson(mapOf("from" to from, "to" to listOf(to), "subject" to subject, "text" to text))
+    override fun send(to: String, subject: String, text: String, html: String?) {
+        val body = gson.toJson(payload(from, replyTo, to, subject, text, html))
         val request = HttpRequest.newBuilder(URI.create("https://api.resend.com/emails"))
             .timeout(Duration.ofSeconds(10))
             .header("Authorization", "Bearer $apiKey")
@@ -51,6 +54,15 @@ class ResendEmailSender(props: AppProperties) : EmailSender {
         private val ADDRESS = "[^<>@\\s\"',;]+@[^<>@\\s\"',;]+\\.[^<>@\\s\"',;]+"
         private val VALID_FROM = Regex("^(?:$ADDRESS|[^<>@]*<$ADDRESS>)$")
         private val ANY_ADDRESS = Regex("[^\\s<>\"'`(),;:]+@[^\\s<>\"'`(),;:]+")
+
+        fun payload(from: String, replyTo: String?, to: String, subject: String, text: String, html: String?): Map<String, Any> = buildMap {
+            put("from", from)
+            put("to", listOf(to))
+            put("subject", subject)
+            put("text", text)
+            if (html != null) put("html", html)
+            if (replyTo != null) put("reply_to", replyTo)
+        }
 
         /** Espacos e aspas a envolver o valor inteiro (erro tipico ao colar numa variavel de ambiente) saem. */
         fun normalizeFrom(raw: String): String {

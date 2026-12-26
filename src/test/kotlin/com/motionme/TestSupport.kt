@@ -10,12 +10,12 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /** Captura os e-mails enviados (substitui o sender real nos testes). */
 class CapturingEmailSender : EmailSender {
-    data class Mail(val to: String, val subject: String, val text: String)
+    data class Mail(val to: String, val subject: String, val text: String, val html: String?)
 
     val sent = CopyOnWriteArrayList<Mail>()
 
-    override fun send(to: String, subject: String, text: String) {
-        sent += Mail(to, subject, text)
+    override fun send(to: String, subject: String, text: String, html: String?) {
+        sent += Mail(to, subject, text, html)
     }
 
     fun mailsTo(to: String) = sent.filter { it.to.equals(to, ignoreCase = true) }

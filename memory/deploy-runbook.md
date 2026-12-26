@@ -52,6 +52,7 @@ Pela ordem. "Fundador" = conta, dinheiro ou segredo.
 3. **Railway, motionme-backend:** `APP_BRAND_NAME` = nome novo; `APP_PUBLIC_URL` = `https://dominio`. As de Stripe, CORS e `EMAIL_FROM` podem ficar como estao.
    Confirmar no log de arranque: `event=site_address brand="..." site=https://dominio checkout_return=https://dominio/?checkout=success` e `event=email_sender ... valid=true`.
 4. **Resend (fundador):** juntar o dominio, por os registos DNS e esperar por "verified". A chave `RESEND_API_KEY` tem de poder enviar por esse dominio.
+   Feito em 26/12/2026: `selfiemotion.com` aprovado no Resend (Irlanda), chave nova no Railway, primeiro email entregue (caiu no lixo do Hotmail: dominio comprado no proprio dia). Falta `EMAIL_REPLY_TO` com a caixa que recebe as respostas.
 5. **Dados legais, Vercel (fundador):** `NEXT_PUBLIC_LEGAL_NAME`, `NEXT_PUBLIC_LEGAL_NIF`, `NEXT_PUBLIC_LEGAL_ADDRESS`, `NEXT_PUBLIC_CONTACT_EMAIL`. O aviso "Versao de trabalho" esta em `web/src/components/LegalLayout.tsx` e so sai com a revisao feita.
 6. **Stripe:** MB WAY e Multibanco ja estao ligados (fundador, 2026-12-25). O webhook aponta ao Railway: nao muda.
 7. **fal (fundador):** carregar saldo.
